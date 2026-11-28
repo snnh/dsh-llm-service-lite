@@ -5,7 +5,6 @@ import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import {
   DEFAULT_IMAGE_MAX_BYTES,
   IMAGE_MAX_DIMENSION,
-  imageDataUrl,
   imageRequestPricing,
   imageTokens,
   prepareRequestImages,
@@ -42,12 +41,17 @@ const store = (bytes = 3, onRead?: (ref: ImageAttachmentRef) => void) => ({
 describe('request image targets', () => {
   it('keeps the source dimensions when the model declares no pixel budget', () => {
     expect(requestImageTarget(modelFor(), { width: 800, height: 600 }))
-      .toEqual({ width: 800, height: 600, maxBytes: DEFAULT_IMAGE_MAX_BYTES })
+      .toEqual({
+        width: 800,
+        height: 600,
+        maxImageBytes: DEFAULT_IMAGE_MAX_BYTES,
+        imageTargetBytes: DEFAULT_IMAGE_MAX_BYTES,
+      })
   })
 
   it('projects into the declared pixel budget without enlarging small sources', () => {
     expect(requestImageTarget(modelFor({ imagePixelBudget: 'low' }), { width: 1200, height: 800 }))
-      .toMatchObject({ maxBytes: DEFAULT_IMAGE_MAX_BYTES })
+      .toMatchObject({ maxImageBytes: DEFAULT_IMAGE_MAX_BYTES })
     expect(requestImageTarget(modelFor({ imagePixelBudget: 'low' }), { width: 100, height: 100 }))
       .toMatchObject({ width: 100, height: 100 })
   })
@@ -55,7 +59,8 @@ describe('request image targets', () => {
   it('caps a source beyond the long-edge ceiling and takes the model byte target', () => {
     const target = requestImageTarget(modelFor({ imageMaxBytes: 4096 }), { width: 6000, height: 4000 })
     expect(Math.max(target.width, target.height)).toBe(IMAGE_MAX_DIMENSION)
-    expect(target.maxBytes).toBe(4096)
+    expect(target.maxImageBytes).toBe(4096)
+    expect(target.imageTargetBytes).toBe(4096)
   })
 })
 
@@ -113,12 +118,6 @@ describe('request image preparation', () => {
       { representation: 'base64', maxBytes: 8, maxImages: 1 },
     )
     expect([...versions.keys()]).toEqual(['sha256:b'])
-  })
-})
-
-describe('wire encoding', () => {
-  it('encodes request bytes as a base64 data URL naming the media type', () => {
-    expect(imageDataUrl(requestImage('abc', 'image/webp'))).toBe('data:image/webp;base64,YWJj')
   })
 })
 

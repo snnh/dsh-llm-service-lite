@@ -59,7 +59,9 @@ function foreignAdapterPlugin(routes: readonly string[], settingsNs = 'llm-pi-ai
 
 /** Commit a next providers dict through the plugin fiber's volatile reference, as a loader profile edit does. */
 function setProviders(mounted: Fiber, providers: Record<string, LlmOwcProfiles.OwcProviderProfile>): void {
-  const reference = (mounted.config as { providers: object }).providers
+  // cordis 4.2 keeps raw plugin input on `fiber.config` and the resolved
+  // document — the one carrying volatile references — on `effectiveConfig`.
+  const reference = (mounted.effectiveConfig as { providers: object }).providers
   const [write] = Object.getOwnPropertySymbols(reference)
   const commit = write === undefined
     ? undefined
@@ -201,7 +203,7 @@ describe('owc profiles plugin', () => {
   it('answers model discovery for a configured route from its endpoint', async () => {
     const upstream = await mockProvider((response, body) => {
       if (body.model === undefined) {
-        listing(response, [{ id: 'listed', name: 'Listed', context_length: 8192 }])
+        listing(response, [{ id: 'listed', name: 'Listed', context_window: 8192 }])
         return
       }
       textTurn(response)
@@ -230,8 +232,10 @@ describe('owc profiles plugin', () => {
     // A draft naming a route this plugin does not configure has no endpoint.
     await expect(ctx.llm.discoverModels(settingsNs, { provider: 'elsewhere' }))
       .rejects.toMatchObject({ code: 'INVALID_CONFIG' })
+    // The library's own classification reaches the surface: a 5xx endpoint is
+    // a server failure, not a rejected draft.
     await expect(ctx.llm.discoverModels(settingsNs, { provider: 'gateway' }))
-      .rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+      .rejects.toMatchObject({ code: 'SERVER' })
   })
 
   it('keeps a route whose profile cannot be served editable with its diagnostic', async () => {
@@ -326,7 +330,8 @@ describe('foreign route-name ownership', () => {
     })
     const write = (providers: Record<string, unknown>): unknown => {
       const candidate = { providers }
-      return mounted.ctx.waterfall(mounted, 'internal/config', candidate, () => candidate)
+      // The hook is dispatched as `waterfall('internal/config', fiber, inner)`.
+      return mounted.ctx.waterfall('internal/config', mounted, () => candidate)
     }
     expect(() => write({
       gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test/v1' },

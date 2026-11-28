@@ -5,295 +5,163 @@
  * draft, so the answer is advisory: nothing is stored and nothing is
  * registered — the profile a user saves decides what a route serves.
  *
- * The listing is protocol-aware, mirroring the harness's own discovery seam:
- * OpenAI-compatible endpoints list at `{baseURL}/models` with a bearer token,
- * while an Anthropic Messages endpoint lists at `{root}/v1/models` with
- * `x-api-key` and `anthropic-version`. The request is bounded because the
- * endpoint is whatever URL the user typed, and an oversized or unreadable reply
- * is reported as a discovery failure rather than as a JSON or header TypeError
- * from deeper in the runtime.
+ * The listing itself belongs to `@snnh/llm-api`, which is protocol-aware in the
+ * same way the harness's own discovery seam is: an OpenAI-compatible endpoint
+ * lists at `{baseUrl}/models` with a bearer token, an Anthropic Messages
+ * endpoint at `{baseUrl}/models` with `x-api-key` and `anthropic-version`. The
+ * draft is therefore built into a throwaway library configuration and asked,
+ * rather than hand-rolled here — a second copy of that logic is a second place
+ * for a dialect to be wrong.
  *
  * @module dsh-llm-service-lite/discovery
  */
 
 import { attributionHeaders, LlmError, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
+import { createLLM } from '@snnh/llm-api'
+import { INTERFACE_TYPES, type ServedInterfaceType } from './config.ts'
+import { translateFailure } from './failure.ts'
 
-/** How long an endpoint interrogation may take before it is abandoned. */
-const DISCOVERY_TIMEOUT_MS = 10_000
-
-/** Largest listing body accepted from an endpoint the caller typed. */
-export const DISCOVERY_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
-
-/** Stable API version required by Anthropic's model-listing endpoint. */
-const ANTHROPIC_VERSION = '2023-06-01'
-
-/** Largest page accepted by Anthropic's public listing; discovery reads one page. */
-const ANTHROPIC_MODEL_LIMIT = 1000
-
-/**
- * Wire protocols whose model listing this module can read. The vocabulary is
- * this adapter's own `interfaceType`, so a caller that names a protocol is not
- * left guessing how the plugin spells it.
- */
-export const LISTABLE_INTERFACE_TYPES = [
-  'openai-chat-completions',
-  'anthropic-messages',
-  'openai-responses',
-] as const
-
-/** Options a configuration surface attaches to one endpoint interrogation. */
+/** The protocol a draft declares; the three this plugin serves. */
 export interface DiscoverEndpointModelsOptions {
-  /** Wire protocol the endpoint speaks; the OpenAI-compatible listing is assumed when absent. */
+  /**
+   * Protocol the draft speaks, spelled the way a profile spells it; omission
+   * lists as an OpenAI-compatible endpoint, the dialect almost every gateway
+   * speaks.
+   */
   readonly api?: string
-  /** Static headers configured on the route; they may authenticate or route the listing request. */
+  /** Static headers the draft declares, so a header-routed gateway answers. */
   readonly headers?: Readonly<Record<string, string>>
 }
 
-/**
- * The URL one protocol lists its models at.
- *
- * The base is treated as a prefix rather than a URL to resolve against, so a
- * deployment path such as `https://gateway.example/openai/v1` keeps its
- * segments. Anthropic publishes both `{root}/v1` and `{root}` spellings of its
- * base, so one trailing `/v1` is folded into the listing path. Only the
- * listing URL normalizes that segment; model requests receive the configured
- * `baseURL` unchanged.
- * @param baseURL - the route's endpoint.
- * @param interfaceType - protocol the endpoint speaks.
- * @returns the listing URL.
- */
-function listingUrl(baseURL: string, interfaceType: string): string {
-  const base = baseURL.replace(/\/+$/u, '')
-  if (interfaceType !== 'anthropic-messages') return `${base}/models`
-  const root = base.endsWith('/v1') ? base.slice(0, -3) : base
-  return `${root}/v1/models?limit=${String(ANTHROPIC_MODEL_LIMIT)}`
-}
+/** Provider id the throwaway configuration uses; it never reaches a stored route. */
+const DRAFT_PROVIDER = 'discovery-draft'
 
-/**
- * Headers for one listing request: the route's own configured headers first,
- * then the protocol's credential spelling, then the harness attribution. A
- * configured header can authenticate or route the request when the profile
- * names no key; attribution is written last so a configured map cannot drop it.
- * @param interfaceType - protocol the endpoint speaks.
- * @param apiKey - resolved credential, when one exists.
- * @param configured - static headers configured on the route.
- * @returns the request headers.
- */
-function listingHeaders(
-  interfaceType: string,
-  apiKey: string | undefined,
-  configured: Readonly<Record<string, string>> | undefined,
-): Headers {
-  const headers = new Headers(configured === undefined ? undefined : Object.entries(configured))
-  headers.set('accept', 'application/json')
-  if (interfaceType === 'anthropic-messages') {
-    headers.set('anthropic-version', ANTHROPIC_VERSION)
-    if (apiKey !== undefined && apiKey.length > 0) headers.set('x-api-key', apiKey)
-  } else if (apiKey !== undefined && apiKey.length > 0) {
-    headers.set('authorization', `Bearer ${apiKey}`)
+/** Model id the throwaway configuration resolves the provider through. */
+const DRAFT_MODEL = 'discovery-draft'
+
+/** The served protocol a draft names, refusing one this plugin does not carry. */
+function interfaceTypeOf(api: string | undefined): ServedInterfaceType {
+  if (api === undefined) return 'openai-chat-completions'
+  const served = INTERFACE_TYPES.find(type => type === api)
+  if (served === undefined) {
+    throw new LlmError(
+      `llm-service-lite: model discovery was asked for protocol "${api}",`
+      + ` which is not one of ${INTERFACE_TYPES.join(', ')}`,
+      'INVALID_CONFIG',
+    )
   }
-  for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
-  return headers
+  return served
 }
 
-/** The refusal for a listing body that outgrows the ceiling. */
-function oversizedBody(url: string): LlmError {
+/**
+ * Ask one endpoint which models it serves.
+ *
+ * @param baseURL - endpoint the draft names.
+ * @param apiKey - one-shot credential the draft was tried with, when any.
+ * @param signal - caller cancellation.
+ * @param options - protocol and static headers of the draft.
+ * @returns the advertised models in endpoint order.
+ * @throws LlmError when the endpoint answers with a failure or an unusable body.
+ */
+export async function discoverEndpointModels(
+  baseURL: string,
+  apiKey?: string,
+  signal?: AbortSignal,
+  options: DiscoverEndpointModelsOptions = {},
+): Promise<readonly LlmDiscoveredModel[]> {
+  const interfaceType = interfaceTypeOf(options.api)
+  // Building the draft is the first place a configuration can be refused, so it
+  // is inside the same translation the request gets: a provider id the library
+  // will not accept is this plugin's `INVALID_CONFIG`, not a bare library error.
+  let llm: ReturnType<typeof createLLM>
+  try {
+    llm = createLLM({
+      version: 1,
+      providers: [{
+        id: DRAFT_PROVIDER,
+        interfaceType,
+        baseUrl: baseURL,
+        // Attribution is part of the harness contract for every provider
+        // request, and the draft's own headers may override it.
+        headers: { ...attributionHeaders(), ...options.headers },
+        ...apiKey === undefined || apiKey.length === 0 ? {} : { apiKey },
+      }],
+      models: [{ id: DRAFT_MODEL, provider: DRAFT_PROVIDER }],
+    })
+  } catch (error) {
+    throw translateFailure(error, DRAFT_PROVIDER)
+  }
+  try {
+    const candidates = await raceAbort(llm.discover(DRAFT_PROVIDER), signal)
+    return candidates.map(candidate => ({
+      id: candidate.id,
+      ...candidate.name === undefined ? {} : { name: candidate.name },
+      ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
+      ...candidate.maxOutput === undefined ? {} : { maxTokens: candidate.maxOutput },
+    }))
+  } catch (error) {
+    throw unreadableListing(translateFailure(error, DRAFT_PROVIDER))
+  }
+}
+
+/**
+ * Codes that mean the endpoint answered with something unreadable rather than
+ * with a refusal the operator can act on.
+ *
+ * The library reports an unparseable body as `TRANSPORT` and an unreachable
+ * endpoint the same way, while the harness names this operation's own failure
+ * `DISCOVERY_FAILED`; keeping the specific code is what lets a settings surface
+ * say "the endpoint could not be read" instead of "the transport failed".
+ * A failure that carries a status is the endpoint's own answer and keeps the
+ * code it earned.
+ */
+const UNREADABLE_LISTING: readonly string[] = ['TRANSPORT', 'UNKNOWN', 'INVALID_REQUEST']
+
+/**
+ * Restate an unreadable listing as the harness's discovery failure.
+ * @param failure - the translated failure.
+ * @returns the failure, or its `DISCOVERY_FAILED` restatement.
+ */
+function unreadableListing(failure: LlmError): LlmError {
+  if (failure.failure.status !== undefined) return failure
+  if (!UNREADABLE_LISTING.includes(failure.code)) return failure
   return new LlmError(
-    `llm-service-lite: ${url} answered with more than ${String(DISCOVERY_MAX_RESPONSE_BYTES)} bytes`,
+    `llm-service-lite: the model listing could not be read: ${failure.message}`,
     'DISCOVERY_FAILED',
+    { cause: failure },
   )
 }
 
 /**
- * Read one listing body under the byte ceiling.
+ * Settle one library promise, or fail as soon as the caller cancels.
  *
- * The caller-supplied endpoint decides how much it sends, so the bound holds on
- * the bytes actually read rather than on the length the server claims: a
- * declared length is checked first (an honest server is turned away without
- * transferring anything), then the running total enforces the same ceiling for
- * a server that under-declares or streams.
- * @param response - the listing response.
- * @param url - the listing URL, for diagnostics.
- * @returns the decoded body.
- * @throws LlmError `DISCOVERY_FAILED` when the body exceeds the ceiling.
- */
-async function readListingBody(response: Response, url: string): Promise<string> {
-  const declared = Number(response.headers.get('content-length') ?? Number.NaN)
-  if (Number.isFinite(declared) && declared > DISCOVERY_MAX_RESPONSE_BYTES) {
-    await response.body?.cancel().catch(() => {})
-    throw oversizedBody(url)
-  }
-  if (response.body === null) return ''
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let text = ''
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > DISCOVERY_MAX_RESPONSE_BYTES) {
-      await reader.cancel().catch(() => {})
-      throw oversizedBody(url)
-    }
-    text += decoder.decode(value, { stream: true })
-  }
-  return text + decoder.decode()
-}
-
-/**
- * Interrogate an endpoint for the models it serves.
+ * The library's discovery call takes no signal, so cancellation is observed
+ * here: the caller's turn must not wait on an endpoint it already abandoned.
  *
- * Both published OpenAI-compatible listing shapes are accepted: the standard
- * `data` array and the enriched `models` map some gateways return. An
- * Anthropic Messages endpoint is read through its native listing shape, which
- * is a `data` array with a `display_name` field. Every field except the id is
- * optional, because a gateway that lists only ids is answering the question.
- *
- * @param baseURL - the route's endpoint.
- * @param apiKey - resolved credential, when the route authenticates.
- * @param signal - caller cancellation, fused with the interrogation timeout.
- * @param options - protocol and configured headers the route states.
- * @returns discovered models, in the order the endpoint listed them.
- * @throws LlmError `INVALID_CONFIG` for a protocol no listing can be read for,
- *   `ABORTED` when the caller cancels, `INVALID_REQUEST` when the endpoint
- *   answers with an error status, and `DISCOVERY_FAILED` when it cannot be
- *   reached or answers with an unreadable or oversized body.
+ * @param work - the library call.
+ * @param signal - caller cancellation.
+ * @returns the call's result.
+ * @throws LlmError `ABORTED` when the caller cancelled first.
  */
-export async function discoverEndpointModels(
-  baseURL: string,
-  apiKey?: string | undefined,
-  signal?: AbortSignal,
-  options: DiscoverEndpointModelsOptions = {},
-): Promise<LlmDiscoveredModel[]> {
-  const interfaceType = options.api ?? 'openai-chat-completions'
-  if (!(LISTABLE_INTERFACE_TYPES as readonly string[]).includes(interfaceType)) {
-    throw new LlmError(
-      `llm-service-lite: model discovery cannot read a "${interfaceType}" listing;`
-      + ` it reads ${LISTABLE_INTERFACE_TYPES.join(', ')} — enter this provider's models by hand`,
-      'INVALID_CONFIG',
-    )
+function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work
+  if (signal.aborted) {
+    return Promise.reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED'))
   }
-  const url = listingUrl(baseURL, interfaceType)
-  const timeout = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)
-  const fused = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
-  let response: Response
-  try {
-    response = await fetch(url, {
-      method: 'GET',
-      headers: listingHeaders(interfaceType, apiKey, options.headers),
-      signal: fused,
-      redirect: 'error',
-    })
-  } catch (error: unknown) {
-    if (signal?.aborted === true) {
-      throw new LlmError('llm-service-lite: model discovery aborted by caller', 'ABORTED', { cause: error })
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED'))
     }
-    throw new LlmError(`llm-service-lite: could not reach ${url}`, 'DISCOVERY_FAILED', { cause: error })
-  }
-  if (!response.ok) {
-    let text = ''
-    try {
-      text = await readListingBody(response, url)
-    } catch (error: unknown) {
-      // The status is the diagnostic that matters, but a caller that cancelled
-      // mid-body is not a refusal to report as the endpoint's.
-      if (signal?.aborted === true) {
-        throw new LlmError('llm-service-lite: model discovery aborted by caller', 'ABORTED', { cause: error })
-      }
-    }
-    throw new LlmError(
-      `llm-service-lite: model listing failed (${String(response.status)}): ${text.slice(0, 500)}`,
-      'INVALID_REQUEST',
-      { status: response.status },
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
     )
-  }
-  let text: string
-  try {
-    text = await readListingBody(response, url)
-  } catch (error: unknown) {
-    // Cancelling after the headers arrived surfaces inside the body read, not
-    // in `fetch`, so the caller-abort contract is checked here too.
-    if (signal?.aborted === true) {
-      throw new LlmError('llm-service-lite: model discovery aborted by caller', 'ABORTED', { cause: error })
-    }
-    if (error instanceof LlmError) throw error
-    throw new LlmError(`llm-service-lite: could not read the model listing from ${url}`, 'DISCOVERY_FAILED', { cause: error })
-  }
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch (error: unknown) {
-    throw new LlmError(`llm-service-lite: ${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
-  }
-  return parseListing(raw)
-}
-
-/** One entry of a supported listing, with the key it was filed under. */
-type ListingEntry = readonly [key: string | undefined, value: unknown]
-
-/** Every entry of either supported listing shape, in endpoint order. */
-function listingEntries(raw: unknown): ListingEntry[] {
-  const envelope = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
-  if (Array.isArray(envelope.data)) return envelope.data.map(value => [undefined, value] as const)
-  if (typeof envelope.models === 'object' && envelope.models !== null && !Array.isArray(envelope.models)) {
-    return Object.entries(envelope.models as Record<string, unknown>)
-  }
-  return []
-}
-
-/** The first non-empty string among the candidates. */
-function firstString(...candidates: unknown[]): string | undefined {
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.length > 0) return candidate
-  }
-  return undefined
-}
-
-/** The first candidate that is a positive safe integer. */
-function firstPositiveInteger(...candidates: unknown[]): number | undefined {
-  for (const candidate of candidates) {
-    if (typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0) return candidate
-  }
-  return undefined
-}
-
-/**
- * Read either listing shape into discovered models, dropping unusable entries
- * and repeated ids while preserving endpoint order.
- * @param raw - the decoded listing.
- * @returns the discovered models.
- */
-function parseListing(raw: unknown): LlmDiscoveredModel[] {
-  const models: LlmDiscoveredModel[] = []
-  const seen = new Set<string>()
-  for (const [key, value] of listingEntries(raw)) {
-    if (typeof value !== 'object' || value === null) continue
-    const entry = value as Record<string, unknown>
-    // A `models`-map key is the model id when the entry names none; a `data`
-    // array's index is not an id, so an entry that names none is dropped.
-    const id = firstString(entry.id, entry.model) ?? (key === '' ? undefined : key)
-    if (id === undefined || seen.has(id)) continue
-    seen.add(id)
-    const name = firstString(entry.name, entry.display_name, entry.displayName)
-    const contextWindow = firstPositiveInteger(
-      entry.context_length,
-      entry.context_window,
-      entry.contextWindow,
-      entry.max_input_tokens,
-    )
-    const maxTokens = firstPositiveInteger(
-      entry.max_tokens,
-      entry.max_output_tokens,
-      entry.maxTokens,
-      entry.maxOutputTokens,
-    )
-    models.push({
-      id,
-      ...name === undefined ? {} : { name },
-      ...contextWindow === undefined ? {} : { contextWindow },
-      ...maxTokens === undefined ? {} : { maxTokens },
-    })
-  }
-  return models
+  })
 }

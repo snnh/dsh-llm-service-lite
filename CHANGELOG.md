@@ -4,6 +4,74 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.3.0 — 2026-11-28
+
+Verified against DeepSeek Harness `0.2.3-alpha.2` with `@deepseek-ai/cordis`
+`4.2.0-alpha.1` (tests: 25 files / 346 cases). The protocol wires are no longer
+implemented here: they come from [`@snnh/llm-api`](https://github.com/snnh/llm-api),
+pinned to a commit in `dependencies`. This plugin keeps the provider profiles,
+the configuration surfaces, and everything the harness seam asks of an adapter.
+
+### Changed
+
+- **Transport delegation.** `src/chat-completions.ts`, `src/anthropic-messages.ts`,
+  `src/anthropic-stream.ts`, `src/openai-responses.ts`, `src/responses-stream.ts`,
+  `src/sse.ts`, and `src/image-output.ts` are gone. `src/runtime.ts` builds one
+  library instance per route from the resolved profile, `src/request.ts` carries
+  the durable history into the library's request vocabulary (pairing repair
+  included), `src/stream.ts` rebuilds harness blocks from the library's events,
+  and `src/discovery.ts` interrogates endpoints through the library, keeping
+  `DISCOVERY_FAILED` for a listing it cannot read and the endpoint's own code
+  (`AUTH`, `RATE_LIMIT`, `SERVER`) when one answered. The library
+  is configured with one attempt per call and no admission queue of its own: the
+  provider retry policy stays with `dsh-llm-retry`, and admission stays with the
+  abortable per-route limiter, whose queue a caller can leave.
+- **Failure taxonomy kept intact.** `src/failure.ts` classifies from the facts
+  the library exposes rather than from its code alone, because the two
+  vocabularies disagree where it matters: a provider rate limit stays the
+  retryable `RATE_LIMIT` instead of the library's `QUOTA`, an exhausted balance
+  stays terminal `QUOTA`, `401`/`403` are `AUTH`, `5xx` is `SERVER`, and an
+  oversized prompt — including Anthropic's `prompt is too long` and
+  `request_too_large` — is `CONTEXT_WINDOW_EXCEEDED` so compaction runs.
+- **Reasoning replay.** Signed thinking keeps its provider value in one
+  adapter-private envelope on the terminal `finish`, keyed by emitted block
+  index (`src/replay.ts`). A Messages turn whose signatures are all gone sends no
+  reasoning rather than a request the endpoint rejects, and an envelope another
+  adapter or an older schema wrote reads as "nothing to replay".
+- **Harness `0.2.3-alpha.2`.** The `internal/config` candidate hook receives the
+  fiber being validated as its first argument (it used to be `this`), so the
+  write guard follows the new signature; a fiber keeps the resolved document —
+  the one carrying volatile references — on `effectiveConfig` while `config` is
+  the raw input; `assertUsableApiKey` left `@deepseek-ai/dsh-llm`, so the same
+  diagnosis lives in `src/api-key.ts`; `ImageRequestTarget` now states
+  `maxImageBytes` and `imageTargetBytes` instead of `maxBytes`.
+- **Node 24.** `engines` names `>=24.0.0`, which both `0.2.3-alpha.2` and
+  `@snnh/llm-api` require; the CI matrix runs Node 24 once.
+
+### Removed
+
+- **Generated image output.** `capabilities.imageOutput` is gone: the library's
+  unified event stream models text, thinking, and tool calls, not pictures, so
+  the adapter would have had to declare a capability nothing behind it could
+  carry. Input images, their projection through the attachment provider, and
+  visual-token pricing are unchanged. `outputModalities` now states `text` for
+  every route.
+- **The wire-level specs.** `chat-completions`, `anthropic-messages`,
+  `anthropic-stream`, `openai-responses`, `responses-stream`, `sse`,
+  `image-output`, and `errors` no longer describe this package's code; the
+  library's own suite covers those wires. New specs cover the seam this package
+  still owns: `runtime`, `request`, `stream`, `failure`, and `api-key` —
+  reasoning replay is exercised through `request` and `stream` — plus the
+  adapter against a mock endpoint.
+
+### Added
+
+- `@snnh/llm-api` as a pinned git dependency, with the `allowBuilds` entry this
+  repository and installing profiles need; `pnpm-workspace.yaml` carries it.
+- `src/runtime.ts` declares a model the profile left out on demand — the same
+  facts `resolveModel` reports — so an endpoint described only by family
+  defaults still serves the ids a session names.
+
 ## 0.2.1 — 2026-10-19
 
 ### Changed

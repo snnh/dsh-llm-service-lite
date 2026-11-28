@@ -1,0 +1,8 @@
+# pnpm 12 refuses to run a git dependency's build scripts until that exact
+# dependency is allowed here, and it names the entry it wants (the resolved
+# tarball URL, commit hash included). `@snnh/llm-api` is pinned to one commit in
+# package.json, so this key is stable; a profile that installs this plugin
+# passes the same key in its own workspace file, and pnpm prints it if the key
+# ever has to change.
+allowBuilds:
+  '@snnh/llm-api@https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992': true

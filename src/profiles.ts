@@ -110,8 +110,6 @@ export interface ResolvedOwcModel {
   readonly imageMaxBytes: number | undefined
   /** Visual-token accounting this model's endpoint charges; absent keeps the meter's heuristic. */
   readonly imageTokens: ResolvedImageTokens | undefined
-  /** Whether the model may answer with images of its own. */
-  readonly imageOutput: boolean
   /** Request parameters the model writes when the caller states none. */
   readonly defaults: ResolvedOwcModelDefaults
 }
@@ -447,15 +445,6 @@ function resolveModel(
       + ' without declaring image input',
     )
   }
-  // Image output is carried as an assistant image block, which the two
-  // OpenAI-compatible protocols have a part for and the Messages protocol does
-  // not: declaring it there would name a capability no request could act on.
-  if (capabilities.imageOutput === true && interfaceType === 'anthropic-messages') {
-    throw new Error(
-      `llm-service-lite: provider "${provider}" model "${model.id}" declares image output`
-      + ' on interfaceType "anthropic-messages"; that protocol has no assistant image part',
-    )
-  }
   // Mid-conversation prompt and tool changes are carried as `system`-role
   // history, which only the Messages protocol has a part for. The other two
   // wires declare the complete prompt and tool list on every request, so a
@@ -540,7 +529,6 @@ function resolveModel(
     imageTokens: model.imageTokens === undefined
       ? undefined
       : resolveImageTokens(provider, model.id, model.imageTokens),
-    imageOutput: capabilities.imageOutput ?? false,
   }
 }
 
@@ -911,7 +899,6 @@ export function modelOf(profile: ResolvedOwcProviderProfile, model: string): Res
     imagePixelBudget: undefined,
     imageMaxBytes: undefined,
     imageTokens: undefined,
-    imageOutput: false,
     encryptedReplay: false,
     systemPromptUpdate: undefined,
     toolUpdate: undefined,

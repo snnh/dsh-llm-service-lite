@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import LlmRuntime, { type StreamChunk } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { MessageId, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import Settings from '@deepseek-ai/dsh-settings'
 import * as LlmServiceLite from '../src/index.ts'
 import type { DeclaredModelDefault, ModelDefaultsRequest } from '../src/model-defaults.ts'
@@ -151,7 +151,7 @@ async function streamFailure(ctx: Context, provider: string): Promise<string | u
   const chunks = await collect(ctx.llm.stream({
     provider,
     model: 'm',
-    messages: [{ id: 'm1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }],
+    messages: [{ id: MessageId('m1'), role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hi' }] }],
   }))
   return failureCode(chunks)
 }

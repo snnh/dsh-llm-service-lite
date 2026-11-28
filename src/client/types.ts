@@ -91,8 +91,6 @@ export interface ModelCapabilities {
   replayReasoning?: boolean
   /** Whether tool declarations may be sent. */
   tools?: boolean
-  /** Whether the model answers with images of its own. */
-  imageOutput?: boolean
   /** Whether the endpoint replays signed reasoning items. */
   responsesEncryptedReplay?: boolean
   /** Whether a mid-conversation system message is the effective prompt. */

@@ -243,16 +243,6 @@ export interface OwcModelCapabilities {
    */
   tools?: boolean
   /**
-   * Whether the model answers with images of its own. A declared model's
-   * answers are published as image blocks — this adapter reads the inline
-   * picture the endpoint returns, stores it through the attachment provider,
-   * and republishes a durable reference — and an image from a model that never
-   * declared one fails by name rather than being carried unclaimed. Declaring
-   * it is refused on `anthropic-messages`, whose assistant turn has no image
-   * part.
-   */
-  imageOutput?: boolean
-  /**
    * Whether the endpoint replays signed reasoning items: the Responses
    * transport then requests `reasoning.encrypted_content` and hands each
    * reasoning item back verbatim, which is what a stateless turn needs to
@@ -436,8 +426,6 @@ const capabilities: z<OwcModelCapabilities> = z.object({
   replayReasoning: z.boolean(),
   /** Whether tool declarations may be sent to this model. */
   tools: z.boolean(),
-  /** Whether the model answers with images of its own; refused on the protocol with no assistant image part. */
-  imageOutput: z.boolean(),
   /** Whether the endpoint replays signed reasoning as its own encrypted item; the Responses wire requests and returns it verbatim. */
   responsesEncryptedReplay: z.boolean(),
   /** Whether the endpoint reads a mid-conversation system message as the effective prompt. */

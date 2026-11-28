@@ -238,17 +238,6 @@ describe('validateConfig', () => {
     })
   })
 
-  it('refuses image output on the protocol with no assistant image part', () => {
-    const problem = onlyProblem({
-      interfaceType: 'anthropic-messages',
-      models: [{ id: 'claude', capabilities: { imageOutput: true } }],
-    })
-    expect(problem).toEqual({
-      path: 'providers.alpha.models.0.capabilities.imageOutput',
-      key: 'imageOutputProtocol',
-    })
-  })
-
   it('refuses image accounting on a model that does not declare image input', () => {
     for (const imageFields of [
       { imagePixelBudget: 768 },

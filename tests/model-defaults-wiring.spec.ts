@@ -7,8 +7,9 @@
  * the family's default effort where the caller named none.
  */
 import { describe, expect, it } from 'vitest'
-import { chatRequest } from '../src/chat-completions.ts'
-import { anthropicRequest } from '../src/anthropic-messages.ts'
+import { chatRequestOf } from '../src/request.ts'
+import { LlmApiRuntime } from '../src/runtime.ts'
+import type { ModelView } from '@snnh/llm-api'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
 import { replaysReasoning } from '../src/models.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
@@ -30,20 +31,6 @@ const anthropicRoute = (models: Array<{ id: string } & Record<string, unknown>>)
   if (profile === undefined) throw new Error('the route did not resolve')
   return profile
 }
-
-/** The body one chat request would send. */
-const chatBody = (
-  profile: ResolvedOwcProviderProfile,
-  options: Partial<GenerateOptions> = {},
-  id = 'm',
-): Record<string, unknown> => JSON.parse(
-  chatRequest(profile, modelOf(profile, id), {
-    model: id,
-    provider: 'gateway',
-    messages: [],
-    ...options,
-  }, undefined).body,
-) as Record<string, unknown>
 
 describe('family defaults in resolution', () => {
   it('fills a bare profile with what the model family documents', () => {
@@ -100,42 +87,71 @@ describe('family defaults in resolution', () => {
   })
 })
 
-describe('family defaults on the wires', () => {
+/** The library request one call would send for a route. */
+const requestOf = (
+  profile: ResolvedOwcProviderProfile,
+  options: Partial<GenerateOptions> = {},
+  id = 'm',
+): ReturnType<typeof chatRequestOf> => chatRequestOf(
+  { model: id, provider: 'gateway', messages: [], ...options },
+  profile,
+  modelOf(profile, id),
+  new Map(),
+  new AbortController().signal,
+)
+
+/** How the library resolves one model of a route — declared or resolved on demand. */
+const viewOf = (profile: ResolvedOwcProviderProfile, id: string): ModelView => {
+  const runtime = new LlmApiRuntime()
+  const llm = runtime.instanceFor(profile, undefined, modelOf(profile, id))
+  const view = llm.model(id, profile.provider)
+  if (view === undefined) throw new Error(`the route did not resolve ${id}`)
+  return view
+}
+
+describe('family defaults on the request path', () => {
   it('writes the family default effort where the caller named none', () => {
     const profile = chatRoute([{ id: 'deepseek-v4-flash' }])
-    expect(chatBody(profile, {}, 'deepseek-v4-flash')).toMatchObject({
-      reasoning_effort: 'high',
-      thinking: { type: 'enabled' },
+    expect(requestOf(profile, {}, 'deepseek-v4-flash')).toMatchObject({
+      effort: 'high',
+      thinking: 'enabled',
     })
     // A caller's own level still wins over the family default.
-    expect(chatBody(profile, { reasoningEffort: 'max' as never }, 'deepseek-v4-flash'))
-      .toMatchObject({ reasoning_effort: 'max' })
+    expect(requestOf(profile, { reasoningEffort: 'max' as never }, 'deepseek-v4-flash'))
+      .toMatchObject({ effort: 'max' })
   })
 
   it('sends no effort for a model whose family declares neither a ladder nor a default', () => {
     const profile = chatRoute([{ id: 'acme-7b', capabilities: { effort: ['low', 'high'] } }])
-    expect(chatBody(profile, {}, 'acme-7b')).not.toHaveProperty('reasoning_effort')
-    expect(chatBody(profile, { reasoningEffort: 'high' as never }, 'acme-7b'))
-      .toMatchObject({ reasoning_effort: 'high' })
+    expect(requestOf(profile, {}, 'acme-7b')).not.toHaveProperty('effort')
+    expect(requestOf(profile, { reasoningEffort: 'high' as never }, 'acme-7b'))
+      .toMatchObject({ effort: 'high' })
   })
 
   it('does not put a max_tokens on a chat request the caller left open', () => {
     const profile = chatRoute([{ id: 'deepseek-v4-flash', maxTokens: 4096 }])
-    expect(chatBody(profile, {}, 'deepseek-v4-flash')).not.toHaveProperty('max_tokens')
+    // The cap stays the model's capability; only a declared request default is
+    // written when a caller states none, so the chat wire sends no cap here.
+    expect(viewOf(profile, 'deepseek-v4-flash').defaults).not.toHaveProperty('maxTokens')
+    expect(requestOf(profile, {}, 'deepseek-v4-flash')).not.toHaveProperty('maxTokens')
   })
 
   it('sends the family cap on the Anthropic wire, and the caller wins over it', () => {
     const profile = anthropicRoute([])
-    const body = (id: string, options: Partial<GenerateOptions> = {}): Record<string, unknown> => JSON.parse(
-      anthropicRequest(profile, modelOf(profile, id), {
-        model: id,
-        provider: 'gateway',
-        messages: [],
-        ...options,
-      }, undefined).body,
-    ) as Record<string, unknown>
-    expect(body('claude-opus-5-5')).toMatchObject({ max_tokens: 128 * 1024, output_config: { effort: 'medium' } })
-    expect(body('claude-opus-5-5', { maxTokens: 1024 })).toMatchObject({ max_tokens: 1024 })
-    expect(body('acme-7b')).toMatchObject({ max_tokens: 64 * 1024 })
+    expect(viewOf(profile, 'claude-opus-5-5').defaults).toMatchObject({ maxTokens: 128 * 1024 })
+    expect(viewOf(profile, 'acme-7b').defaults).toMatchObject({ maxTokens: 64 * 1024 })
+    // A caller's own cap travels as the request's own field and wins.
+    expect(requestOf(profile, { maxTokens: 1024 }, 'claude-opus-5-5')).toMatchObject({ maxTokens: 1024 })
+    expect(requestOf(profile, {}, 'claude-opus-5-5')).not.toHaveProperty('maxTokens')
+  })
+
+  it('declares the family reasoning facts to the library', () => {
+    const profile = chatRoute([{ id: 'deepseek-v4-flash' }])
+    expect(viewOf(profile, 'deepseek-v4-flash').capabilities).toMatchObject({
+      modalities: ['text', 'image'],
+      reasoningContent: true,
+      effort: ['low', 'high', 'max'],
+      thinkingStyle: 'thinking',
+    })
   })
 })

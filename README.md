@@ -21,6 +21,19 @@ dsh plugin --profile web add @snnh/dsh-llm-service-lite
 dsh plugin --profile web add github:snnh/dsh-llm-service-lite
 ```
 
+The protocol wires are not implemented here: they come from
+[`@snnh/llm-api`](https://github.com/snnh/llm-api), pinned to a commit in
+`dependencies`. Because that package is installed from git, pnpm asks before
+building it — the checkout already ships its `dist/`, so the build is optional,
+but pnpm stops at the question all the same. Either add the `allowBuilds` key
+pnpm prints to `<profile>/pnpm-workspace.yaml` (this repository ships the same
+key in its own `pnpm-workspace.yaml`), or let the install skip lifecycle
+scripts:
+
+```sh
+dsh plugin --profile web add @snnh/dsh-llm-service-lite --ignore-scripts
+```
+
 ### Mount
 
 The package declares itself a bundle (`dsh.bundle.patch`), so the install above
@@ -107,21 +120,30 @@ This package drives the public seam of `@deepseek-ai/dsh-llm` and the
 `@deepseek-ai/cordis` service layer, so it runs against a published harness
 rather than a checkout: its peers are the harness packages, and the profile
 that loads it already owns the copies the runtime uses. The development
-baseline is harness `0.2.1-rc.2` — `devDependencies` pin those packages and the
-test suite runs against them — while the `^0.2.1-alpha.2` peer ranges also admit
-the `0.2.1` alpha line, so an older `0.2.1` harness loads the same package.
+baseline is harness `0.2.3-alpha.2` with `@deepseek-ai/cordis` `4.2.0-alpha.1` —
+`devDependencies` and `peerDependencies` name that line, and the test suite runs
+against it. It requires Node 24, which both the harness line and
+`@snnh/llm-api` require.
+
+The line brought three breaking changes the package absorbs. The
+`internal/config` candidate hook now receives the fiber it validates as its
+first argument instead of binding it as `this`, so the write guard reads the
+fiber it is given. A fiber keeps the resolved document — the one carrying
+volatile references — on `effectiveConfig`, while `config` is the raw input
+retained for the next activation. And `assertUsableApiKey` moved out of
+`@deepseek-ai/dsh-llm`; the same diagnosis lives in `src/api-key.ts`.
 
 Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
 fork are used when the running harness carries them and skipped when it does
 not: the model-defaults registration seam a configuration surface asks for
-declared model ids, and the `outputModalities` field on a model's info. Upstream
-`0.2.1-rc.2` carries neither, so both are inert there: the adapter keeps its
-family defaults on the request path, where they still fill the fields a profile
-left open, and the extra field is simply ignored by the runtime.
+declared model ids, and the `outputModalities` field on a model's info. The
+`outputModalities` field states text for every route, because a generated image
+is not something this adapter can carry (see
+[Known Limitations](#known-limitations-and-deferred-work)).
 
 ## Summary
 
-`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per configured provider profile, all answered over its transports — the OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and the OpenAI Responses API — so no provider SDK and no installed catalog sits in the request path. A profile is self-contained — wire protocol, endpoint, credential reference, request-body extras, concurrency, image input, and the models served — so a gateway, a national API, and a corporate proxy reach one code path. The shape ports OpenWebCode's model-provider layer onto the harness seam: one document describes every provider, and the route set follows it live.
+`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per configured provider profile, answered over the three wires [`@snnh/llm-api`](https://github.com/snnh/llm-api) implements — the OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and the OpenAI Responses API — so no provider SDK and no installed catalog sits in the request path. The library owns request bodies, authentication, retries, server-sent-event framing, error classification, and model listing; this plugin owns what the harness seam asks of an adapter and what a durable session needs around a call. A profile is self-contained — wire protocol, endpoint, credential reference, request-body extras, concurrency, image input, and the models served — so a gateway, a national API, and a corporate proxy reach one code path. The shape ports OpenWebCode's model-provider layer onto the harness seam: one document describes every provider, and the route set follows it live.
 
 ## Table of Contents
 
@@ -290,11 +312,11 @@ providers:
 
 ### Declare what a model can do
 
-A model entry's `capabilities` are declarations about the endpoint, never guesses: a capability left out is one this adapter does not claim, and one it declares is honoured or refused by name — never accepted with nothing behind it. `effort` lists the selectable reasoning levels and its values are the wire spellings, so a gateway with its own vocabulary declares that vocabulary. `thinking` lists the accepted thinking modes (`enabled`, `disabled`, `adaptive`). `thinkingStyle` says how the endpoint spells the switch: `thinking: { type: … }`, a top-level `enable_thinking` boolean, `fixed` for a model that always thinks, or `effort_only` — the explicit spelling of an endpoint that takes an effort level and has no switch, which is the same request an omitted style sends. `reasoningContent` declares that the endpoint returns reasoning in `reasoning_content`, which is what lets a later request replay prior thinking. `replayReasoning` decides whether that prior thinking actually travels back: absent defers to the model's family (see below), `true` sends it, and a family whose follow-up turns are rejected without it refuses to be turned off. `tools` declares whether tool declarations may be sent at all: a model that turns them off receives none rather than a list its endpoint would reject. `modalities` names what the endpoint accepts — `text`, `image`, `video`. `image` is carried: a retained occurrence is read from the attachment provider at the model's pixel budget (or its source dimensions), re-encoded to the model's byte target, and sent as an inline base64 `image_url` part, while an occurrence the session already offloaded contributes its placeholder text instead. A route's accumulated request is bounded by `imageRequestMaxBytes`, `imageRequestMaxImages`, `imageOffloadByteQuantum`, and `imageOffloadCountQuantum`; a request over budget fails with `IMAGE_OFFLOAD_REQUIRED` naming how many oldest occurrences to offload rather than dropping an image silently. `imageOutput` declares that the model answers with images of its own: the inline picture the endpoint returns is stored through the attachment provider and republished as a durable image block, an image from a model that never declared it fails by name, and the declaration is refused on `anthropic-messages`, whose assistant turn has no image part. `video` is accepted and carried as a file: a video occurrence reaches the model as the same handle text every file contributes, and a native part waits for the harness's own video content block. `responsesEncryptedReplay` is honoured by the Responses transport: the request asks for `reasoning.encrypted_content` and hands each reasoning item back verbatim on the next turn. `systemPromptUpdate` and `toolUpdate` declare the two mid-conversation reads a Messages endpoint can be asked for: the latest system message as the complete effective prompt, and a tool change as an activation or deactivation of a tool the declaration list already names. Declaring either is what makes the harness hand this route `tool-addition` and `tool-removal` blocks instead of restating the prompt and the tool list on every turn, and the declarations of the tools it defers then carry `defer_loading`. Both are refused on the two OpenAI wires, which have no mid-history part to read. `imageTokens` declares the endpoint's own visual-token accounting — `{ kind: area, per: 750 }` for a flat pixel grid, or `{ kind: tiles, tile: 512, base: 85, perTile: 170 }` for a base price plus a price per square tile — which is what the token meter reads to price an image-bearing context; a route that declares none keeps the meter's own structural heuristic rather than a number this adapter guessed.
+A model entry's `capabilities` are declarations about the endpoint, never guesses: a capability left out is one this adapter does not claim, and one it declares is honoured or refused by name — never accepted with nothing behind it. `effort` lists the selectable reasoning levels and its values are the wire spellings, so a gateway with its own vocabulary declares that vocabulary. `thinking` lists the accepted thinking modes (`enabled`, `disabled`, `adaptive`). `thinkingStyle` says how the endpoint spells the switch: `thinking: { type: … }`, a top-level `enable_thinking` boolean, `fixed` for a model that always thinks, or `effort_only` — the explicit spelling of an endpoint that takes an effort level and has no switch, which is the same request an omitted style sends. `reasoningContent` declares that the endpoint returns reasoning in `reasoning_content`, which is what lets a later request replay prior thinking. `replayReasoning` decides whether that prior thinking actually travels back: absent defers to the model's family (see below), `true` sends it, and a family whose follow-up turns are rejected without it refuses to be turned off. `tools` declares whether tool declarations may be sent at all: a model that turns them off receives none rather than a list its endpoint would reject. `modalities` names what the endpoint accepts — `text`, `image`, `video`. `image` is carried: a retained occurrence is read from the attachment provider at the model's pixel budget (or its source dimensions), re-encoded to the model's byte target, and sent as an inline base64 `image_url` part, while an occurrence the session already offloaded contributes its placeholder text instead. A route's accumulated request is bounded by `imageRequestMaxBytes`, `imageRequestMaxImages`, `imageOffloadByteQuantum`, and `imageOffloadCountQuantum`; a request over budget fails with `IMAGE_OFFLOAD_REQUIRED` naming how many oldest occurrences to offload rather than dropping an image silently. `video` is accepted and carried as a file: a video occurrence reaches the model as the same handle text every file contributes, and a native part waits for the harness's own video content block. `responsesEncryptedReplay` asks the Responses wire for `reasoning.encrypted_content`, whose item the library hands back verbatim on the next turn. `systemPromptUpdate` and `toolUpdate` declare the two mid-conversation reads a Messages endpoint can be asked for: the latest system message as the complete effective prompt, and a tool change as an activation or deactivation of a tool the declaration list already names. Declaring either is what makes the harness hand this route `tool-addition` and `tool-removal` blocks instead of restating the prompt and the tool list on every turn, and the declarations of the tools it defers then carry `defer_loading`. Both are refused on the two OpenAI wires, which have no mid-history part to read. `imageTokens` declares the endpoint's own visual-token accounting — `{ kind: area, per: 750 }` for a flat pixel grid, or `{ kind: tiles, tile: 512, base: 85, perTile: 170 }` for a base price plus a price per square tile — which is what the token meter reads to price an image-bearing context; a route that declares none keeps the meter's own structural heuristic rather than a number this adapter guessed.
 
 **Family defaults.** A hand-written profile states what its author knows and leaves the rest to the model's family: `src/model-defaults.ts` is a reviewed table of what the mainstream families document — the image input a vision model takes, the effort ladder and the level its own platform applies by default, the switch spelling, and whether prior reasoning must travel back. The table only fills what the profile left open, so a profile field always wins; a family that shows no entry for a model leaves the adapter's own conservative answer in place; and nothing in it defaults a sampling parameter, because vendors disagree about the reachable ranges and the endpoint's own default beats an invented one. Each entry records the vendor documentation it came from, and only the model owner's own platform is ever a source: what a reseller or gateway requires of the same model id is not.
 
-A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the three transports treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then the profile's `extraBody.max_tokens`, then `defaults.maxTokens`, then the model's family cap, then 64K for a model no family speaks for; `openai-responses` also always sends `max_output_tokens`, from the caller's value, then `defaults.maxTokens`, then the model's `maxTokens` (the route's `defaultMaxTokens` when the model declares none), raised to the API's 16-token floor.
+A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the wires treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then `defaults.maxTokens`, then the family's documented cap; `openai-responses` also always sends `max_output_tokens`, from the caller's value, then `defaults.maxTokens`, then the model's `maxTokens`.
 
 An image request needs the attachment provider mounted (`attachments`); a deployment serving text-only routes never mounts one, and a route that declares `image` without it fails the request before the endpoint sees a partial call.
 
@@ -304,7 +326,7 @@ Each operation captures the current provider set. A changed route set — or a r
 
 ### Discover models from endpoints
 
-The plugin answers "which models can this endpoint serve?" for a route a configuration surface is editing or drafting. A configured route supplies its stored endpoint, protocol, headers, and credential inside the Host; a draft supplies its own endpoint and protocol, and a one-shot key wins over the stored credential for that query. The listing is protocol-aware: the two OpenAI-compatible wires query `GET {baseURL}/models` with bearer auth, an Anthropic Messages route queries that protocol's own `/v1/models` listing with `x-api-key` and `anthropic-version`, and both published OpenAI-compatible shapes are accepted — the standard `data` array and the enriched `models` map. The reply is candidate metadata a surface may offer for adoption: nothing is stored, and the profile a user saves decides what a route serves. An endpoint that cannot be reached, answers without JSON, or sends more than 4 MiB fails the query with `DISCOVERY_FAILED`; an endpoint error status is reported as `INVALID_REQUEST`, and a protocol with no readable listing is refused as `INVALID_CONFIG`.
+The plugin answers "which models can this endpoint serve?" for a route a configuration surface is editing or drafting. A configured route supplies its stored endpoint, protocol, headers, and credential inside the Host; a draft supplies its own endpoint and protocol, and a one-shot key wins over the stored credential for that query. The listing itself is `@snnh/llm-api`'s: a throwaway configuration is built from the draft and asked, so an OpenAI-compatible endpoint is read at `GET {baseURL}/models` with bearer auth and an Anthropic Messages endpoint with `x-api-key` and `anthropic-version`, in the shapes that library reads — the standard `data` array and the enriched `models` map. The reply is candidate metadata a surface may offer for adoption: nothing is stored, and the profile a user saves decides what a route serves. A failure keeps the harness code the library's answer deserves — `AUTH` for a rejected credential, `RATE_LIMIT` for a throttled one, `SERVER` for an endpoint that failed, `DISCOVERY_FAILED` for a listing that cannot be read — and a protocol this plugin does not serve is refused as `INVALID_CONFIG` before any request is made.
 
 ### Failures and recovery
 
@@ -315,7 +337,7 @@ Failures carry stable codes: a named credential that resolves to nothing fails w
 
 ### Design philosophy
 
-Three rules shape the package. A profile is the whole truth: nothing is inferred from an installed catalog, so an endpoint that is not OpenAI, Anthropic, or DeepSeek is configured, not special-cased. A declared capability is a promise: the request path sends only what the profile declares and never invents a knob. And a failure is classified where it happens: the transport turns each HTTP status and error body into one stable code, because that is the only point that sees the whole provider answer.
+Three rules shape the package. A profile is the whole truth: nothing is inferred from an installed catalog, so an endpoint that is not OpenAI, Anthropic, or DeepSeek is configured, not special-cased. A declared capability is a promise: the request path sends only what the profile declares and never invents a knob. And a failure is classified where it happens: the wire library turns each HTTP status and error body into its own judgement, and this plugin rewrites that judgement into the harness vocabulary — a provider rate limit stays retryable, an exhausted balance is terminal, and an oversized prompt is the code compaction reacts to.
 
 ### Source map
 
@@ -327,33 +349,59 @@ Three rules shape the package. A profile is the whole truth: nothing is inferred
 | `src/profiles.ts` | Validation and materialization of profiles into route facts |
 | `src/models.ts` | Projection of model facts onto the seam's model vocabulary |
 | `src/adapter.ts` | The adapter: per-route snapshot, admission, idle watchdog, dispatch |
-| `src/chat-completions.ts` | Request assembly and stream translation for the chat-completions wire |
-| `src/anthropic-messages.ts` | Request assembly, pairing repair, and thinking-signature replay for the Messages wire |
-| `src/anthropic-stream.ts` | Messages event-stream translation into the harness chunk vocabulary |
-| `src/openai-responses.ts` | Request assembly, input mapping, and reasoning replay for the Responses wire |
-| `src/responses-stream.ts` | Responses event-stream translation into the harness chunk vocabulary |
-| `src/sse.ts` | Server-sent-event framing with a data-only idle pulse |
-| `src/errors.ts` | Provider-failure classification |
+| `src/runtime.ts` | One `@snnh/llm-api` instance per route, built from the resolved profile |
+| `src/request.ts` | Durable history to the library's request vocabulary, pairing repair included |
+| `src/stream.ts` | The library's unified events to harness chunks, with token accounting |
+| `src/replay.ts` | Adapter-private reasoning replay metadata for signed and encrypted thinking |
+| `src/failure.ts` | The library's failures in the harness's stable code vocabulary |
+| `src/api-key.ts` | The credential check the harness no longer exports |
 | `src/limiter.ts` | Per-route FIFO admission control |
-| `src/discovery.ts` | Endpoint interrogation for configuration surfaces |
+| `src/discovery.ts` | Endpoint interrogation for configuration surfaces, through the library |
+| `src/images.ts` | Request-image projection and visual-token pricing through the attachment provider |
 
 ### Registration and directory
 
 A mount with no profiles registers nothing: the plugin holds no route until its settings section supplies one, which is why the base bundle can mount it dormant. Every route this instance mounts appears in the configurable-provider directory, including one that is disabled or currently unserviceable, so a settings surface can address and repair it by name. A profile skipped because another mounted adapter already owns its route name stays out of the directory — that name belongs to the other family, and renaming the profile's route is the repair (see [Route names](#route-names)).
 
-### Wire translation
+### Where the work sits
 
-Three transports answer one seam. `openai-chat-completions` speaks the OpenAI-compatible wire and `anthropic-messages` the Messages protocol, and both own the three things a provider stream does not: block identity and ordering, tool-call assembly across streamed fragments, and the difference between a stream that ended and one that was cut off.
+The wires belong to `@snnh/llm-api`, and this plugin does not restate them. What
+it owns is the seam around them:
 
-Both also repair their protocol's pairing rules on the way out, because a durable history can hold shapes no endpoint accepts. A result whose call is gone is dropped; a call id one assistant turn declares twice, or that a later turn declares again, collapses to its first occurrence; a repeat result for one call is dropped and its first occurrence kept; a call nothing ever answered is answered with a placeholder rather than left to a 400; and the results of one parallel batch merge into the single user turn both protocols require. The repair happens in the wire projection, so the durable log is never rewritten to make a request acceptable.
+- **Route facts.** `src/runtime.ts` turns one resolved profile into one library
+  configuration: protocol, endpoint, credential, headers, caching mode, extra
+  body fields, the model catalog with its capacities and capabilities, and the
+  family's documented output cap. A model a profile leaves out is declared on
+  demand — the same facts `resolveModel` reports — so an endpoint described only
+  by its family defaults serves the ids a session names.
+- **Requests.** `src/request.ts` carries the harness's durable blocks into the
+  library's message list, and does the repair a session log needs before any
+  endpoint reads it: a call nothing answered is answered with a placeholder, an
+  orphan result is dropped, a repeated call id collapses to its first
+  occurrence, a repeated result keeps its first, and an unparseable argument
+  string becomes `{}`. The leading system turn becomes the request's system
+  prompt; a later `system` or `developer` turn keeps its position as a system
+  message, with tool additions and removals as the library's `toolChanges`
+  reference list.
+- **Reasoning.** Prior reasoning is replayed only for the provider that produced
+  it. Signed thinking travels with its signature — read from adapter-private
+  replay metadata on the assistant message, the one place the harness reserves
+  for exactly this — and a Messages turn whose signatures are all gone sends no
+  reasoning at all rather than a request the endpoint rejects with a 400.
+- **Streams.** `src/stream.ts` rebuilds block identity, ordering, and closure
+  from the library's deltas and whole-value events, splits cached prompt tokens
+  out of a total that includes them on the two OpenAI wires while leaving the
+  Messages wire's separate report alone, and turns the terminal reason into a
+  harness finish. A refusal is a completed turn, a cut-off stream is a
+  retryable transport failure, and a clean stream with no content is the
+  degenerate completion the harness names `EMPTY_RESPONSE`.
+- **Failure.** `src/failure.ts` classifies from the facts the library exposes —
+  status, code, and message — because the two vocabularies disagree where it
+  matters: the library folds a rate limit into `QUOTA`, while the harness keeps
+  `RATE_LIMIT` retryable and `QUOTA` terminal; and the library recognises an
+  oversized prompt by its own wording, while the harness needs
+  `CONTEXT_WINDOW_EXCEEDED` before compaction will run.
 
-Reasoning is replayed only for a route whose target model declares it, and only for history the same provider produced. `openai-chat-completions` replays it through `reasoning_content` and matches the history on the provider alone; `anthropic-messages` and `openai-responses` additionally require the source model to match, and replay signed/redacted thinking blocks or the provider's own reasoning items through adapter-private replay metadata on the assistant message. The Messages protocol rejects a thinking block returned without its signature, and metadata another provider, another model, or another adapter wrote degrades that one turn to plain text instead of failing the request.
-
-The Responses transport maps the conversation onto the API's flat item list — an assistant `message`, a `function_call` per call, and a `function_call_output` carrying the same id — and repairs that list the same way, with one difference the protocol forces: a call nothing answered is dropped rather than answered with a placeholder, because strict gateways reject a fabricated output, and a turn's parallel calls are grouped so the API folds them into one assistant turn. Its reasoning follows the model's declaration: `reasoningContent` replays the thinking text as `reasoning_text`, and `responsesEncryptedReplay` hands the provider's own item back verbatim. The protocol carries no stop sequences, so a caller's `stop` is omitted rather than approximated.
-
-The Messages transport reads its prompt from `system`, else from a leading system message. A later system or developer message folds into a user turn where it stands and a mid-conversation instruction keeps its position — unless the model declared `systemPromptUpdate` or `toolUpdate`, in which case that message travels as the `system`-role history message this protocol reserves for mid-history changes, with tool additions and removals spelled as references to the declared tools. Such a message is held back until the turn it follows is a user turn, because the protocol reads it as an instruction between turns, and a change that would land earlier is refused by name rather than moved. Tool results carry their media inline as image blocks beside their text, `max_tokens` is always sent because the protocol requires the cap, and `promptCaching` marks this protocol's own breakpoints: the system prompt and the last tool declaration.
-
-<a id="further-exploration"></a>
 ## Further Exploration
 
 - [LLM streaming subsystem](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/llm-streaming.md) — the message and block types, the assembled request, and the adapter contract this package implements.
@@ -373,17 +421,17 @@ The conversation exactly as the harness assembled it: the system prompt as a lea
 
 #### Token effect
 
-The request carries no adapter-authored system-prompt text; the only text this adapter itself contributes is deterministic framing — the `Attached media from tool result:` note the two OpenAI wires lead a tool-result media follow-up with, a placeholder for a tool result that never landed, and the `[context trimmed]` marker for a Messages assistant turn that cannot otherwise be carried. `max_tokens` is present on a chat-completions request only when the caller configured one, so an endpoint that defaults its own ceiling keeps it; the Messages and Responses protocols require an output cap, so both always send one — from the request, the profile's `defaults`, or the model's declared cap (Responses raises a value below the API's 16-token floor).
+The request carries no adapter-authored system-prompt text; the only text this adapter contributes is deterministic — the placeholder for a tool result that never landed, and the placeholder an offloaded image occurrence stands in for. `max_tokens` is present on a chat-completions request only when the caller configured one, so an endpoint that defaults its own ceiling keeps it; the Messages protocol requires an output cap, so it always sends one — from the request, the profile's `defaults`, or the family's documented cap.
 
 #### KV Cache effect
 
-Nothing in the translation is per-request random: the same history produces the same request bytes, so provider-side prefix caching keeps working across turns. A route marked `promptCaching` uses the protocol's own cache marking — the Messages transport marks the system prompt and the last tool declaration — and otherwise the adapter adds no cache breakpoints of its own.
+Nothing in the translation is per-request random: the same history produces the same request bytes, so provider-side prefix caching keeps working across turns. A route marked `promptCaching` is handed to the library as explicit caching, which marks the system prompt, the last tool declaration, and the last message; otherwise the library adds no cache marking of its own.
 
 ### Provider response
 
 #### What the model sees
 
-Content deltas become text blocks, `reasoning_content` becomes reasoning blocks, signed thinking becomes a reasoning block whose signature is kept as replay metadata, and streamed tool-call fragments become one call each. The model's own stop reason is mapped onto the harness vocabulary, and a stream that ends without one is a transport failure rather than a completed turn.
+Content deltas become text blocks, thinking becomes reasoning blocks, signed thinking keeps its signature as replay metadata, and tool-call fragments become one call each. The provider's stop reason is mapped onto the harness vocabulary, and a stream that ends without one is a transport failure rather than a completed turn.
 
 #### Token effect
 
@@ -391,18 +439,19 @@ Usage is reported when the endpoint sends it, with cached prompt tokens separate
 
 #### KV Cache effect
 
-Replayed reasoning is byte-identical to what the provider returned, so a route that echoes reasoning back keeps its cache prefix stable; a route that does not declare `reasoningContent` sends no reasoning at all rather than a paraphrase.
+Replayed reasoning is byte-identical to what the provider returned — text, signature, and redacted blocks — so a route that echoes reasoning back keeps its cache prefix stable; a route that does not declare reasoning replay sends none at all rather than a paraphrase.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Three protocols, three shapes.** Every declared protocol has a transport, and each carries that protocol's own features: the Responses API's server-side tools (`web_search_call` items) are not carried, and no `store` field is sent, so a deployment keeps provider-side state out of the request path.
+- **Three protocols, three wires.** The library carries each protocol's own features; two of them never reach the session. The Responses API's server-side tool activity (`server_tool`, `web_search_call`) has no harness block, so it is ignored rather than invented, and no `store` field is sent, so a deployment keeps provider-side state out of the request path.
+- **Generated images are not carried.** A model that answers with pictures is outside what the library's event stream models, so `capabilities.imageOutput` is gone: every route states text output, and a session that needs generated images reaches a route whose adapter declares them. Input images, their projection, and visual-token pricing are unaffected.
 - **Configuration lives on the Models page seats, the plugin page, or in the patch.** The plugin fills the Models page's adapter-family extension seats and the bundle's page under **Plugins**; the profile's `cordis.patch.yml` remains the surface for hand-written fields the editors do not render (see [Mount](#mount)).
 - **Video input arrives as a file, not as moving pictures.** A declared `video` input is carried as the file handle every attachment contributes, because no wire here has a video part and the harness has no video content block yet. `image` input is carried, and so is the token accounting a profile declares through `imageTokens`; a route that declares none keeps the meter's structural heuristic, and no adapter-authored handle text travels beside the bytes, so a priced occurrence counts the visual tokens the endpoint charges and nothing this adapter invented.
-- **No adapter-side retries.** One call is one provider attempt, so the provider's retry policy is executed by `dsh-llm-retry` at the durable step boundary, and a retry re-derives the whole request.
-- **Replay metadata is protocol-specific.** The Messages transport writes and reads its own envelope for thinking signatures, and the Responses transport keeps each reasoning item (id and encrypted payload) for the model that asked for encrypted replay; neither envelope is portable across providers.
-- **Mid-history changes are the endpoint's own contract.** A route that declared `systemPromptUpdate` or `toolUpdate` receives them as `system`-role history messages, so an endpoint that gates that part behind a beta header is configured with that header in `headers`: nothing is injected on the endpoint's behalf, and a change that arrives with no user turn to follow fails the request with `UNSUPPORTED_CONTENT` instead of being silently moved or dropped.
+- **No adapter-side retries.** The library is configured with one attempt per call, so the provider's retry policy is executed by `dsh-llm-retry` at the durable step boundary, and a retry re-derives the whole request.
+- **Replay metadata is adapter-private.** One envelope per response carries each reasoning block's provider value (signature, redacted payload, or reasoning item) under its emitted block index. It is written only by this adapter, read only back into the provider that produced it, and ignored when another adapter, another model, or an older schema wrote it.
+- **Mid-history changes are the endpoint's own contract.** A route that declared `systemPromptUpdate` or `toolUpdate` receives them as `system`-role history messages, which `@snnh/llm-api` carries in the position the session put them and gates behind the beta header that part needs on its own. Nothing is moved or dropped: what such a message may contain and between which turns it is accepted stay the endpoint's rules, and a block a system role cannot carry at all is refused before the request leaves as `UNSUPPORTED_CONTENT`.
 - **No streaming usage in the absence of a report.** An endpoint that never sends a usage chunk leaves token accounting to the harness's estimator.
 
 <a id="dev-note"></a>

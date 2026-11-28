@@ -1,11 +1,21 @@
+/**
+ * The adapter, end to end, against a mock HTTP provider.
+ *
+ * The wires themselves belong to `@snnh/llm-api` and are covered by that
+ * library's own tests; what this file proves is everything between the harness
+ * seam and the library: the route facts an operator sees, the chunk sequence a
+ * stream produces, the request the durable history becomes, image projection
+ * through the attachment provider, admission, timeouts, and failure codes.
+ */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { ImageBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import { OwcProfilesAdapter } from '../src/adapter.ts'
 import { ConcurrencyLimiter } from '../src/limiter.ts'
 import { resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
-import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
-import type { ImageBlock } from '@deepseek-ai/dsh-llm'
+import { LlmApiRuntime } from '../src/runtime.ts'
+import { REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
 import { assistant, image, request, requestImage, system, text, toolCall, toolResult, user } from './messages.ts'
 
 /** One running mock provider. */
@@ -16,6 +26,8 @@ interface Provider {
   readonly bodies: Record<string, unknown>[]
   /** Request paths the provider received, in arrival order. */
   readonly paths: string[]
+  /** Headers the provider received, in arrival order. */
+  readonly headers: IncomingMessage['headers'][]
 }
 
 /** Start a chat-completions mock that answers every request with the handler's frames. */
@@ -24,11 +36,13 @@ async function provider(
 ): Promise<Provider> {
   const bodies: Record<string, unknown>[] = []
   const paths: string[] = []
+  const headers: IncomingMessage['headers'][] = []
   const server: Server = createServer((incoming: IncomingMessage, outgoing: ServerResponse) => {
     const chunks: Buffer[] = []
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
     incoming.on('end', () => {
       paths.push(incoming.url ?? '')
+      headers.push(incoming.headers)
       bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>)
       handler(outgoing, bodies[bodies.length - 1] ?? {})
     })
@@ -40,6 +54,7 @@ async function provider(
     url: `http://127.0.0.1:${address.port}/v1`,
     bodies,
     paths,
+    headers,
     close: () => new Promise<void>((resolve, reject) => {
       server.close((error) => { if (error === undefined) resolve(); else reject(error) })
     }),
@@ -78,11 +93,7 @@ function responsesTurn(response: ServerResponse, content = 'hello'): void {
   frame(response, { type: 'response.created', response: { id: 'resp_1' } })
   frame(response, { type: 'response.output_item.added', item: { type: 'message', id: 'msg_1' }, output_index: 0 })
   frame(response, { type: 'response.output_text.delta', delta: content, output_index: 0 })
-  frame(response, {
-    type: 'response.output_item.done',
-    item: { type: 'message', id: 'msg_1', content: [{ type: 'output_text', text: content }] },
-    output_index: 0,
-  })
+  frame(response, { type: 'response.output_text.done', text: content, output_index: 0 })
   frame(response, {
     type: 'response.completed',
     response: {
@@ -119,15 +130,9 @@ const adapterFor = (
     limiter: () => new ConcurrencyLimiter(3),
     resolveApiKey: () => resolveApiKey(),
     ...resolveAttachments === undefined ? {} : { resolveAttachments },
+    runtime: new LlmApiRuntime(),
   })
 }
-
-/** One PNG payload, and the inline part an endpoint returns it in. */
-const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-const generatedImagePart = (): Record<string, unknown> => ({
-  type: 'image_url',
-  image_url: { url: `data:image/png;base64,${Buffer.from(PNG_BYTES).toString('base64')}` },
-})
 
 /** An attachment provider answering with one PNG request version over the given bytes. */
 const attachmentStore = (bytes = 4): AttachmentStore => ({
@@ -147,13 +152,19 @@ async function collect(stream: AsyncIterable<StreamChunk>): Promise<StreamChunk[
   return chunks
 }
 
+/** The replay metadata every terminal chunk carries. */
+const replayOf = (blocks: readonly unknown[]): unknown => ({
+  response: { kind: REPLAY_KIND, version: REPLAY_VERSION },
+  blocks,
+})
+
 const running: Provider[] = []
 afterEach(async () => {
   await Promise.all(running.splice(0).map(entry => entry.close()))
 })
 
 describe('owc profiles adapter', () => {
-  it('carries a declared image to the endpoint as a base64 data URL', async () => {
+  it('carries a declared image to the endpoint as an inline part', async () => {
     const upstream = await provider((response) => { textTurn(response) })
     running.push(upstream)
     const adapter = adapterFor(
@@ -169,56 +180,6 @@ describe('owc profiles adapter', () => {
         { type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.alloc(4).toString('base64')}` } },
       ],
     }])
-  })
-
-  it('stores an image the endpoint returned and publishes a durable block', async () => {
-    const upstream = await provider((response) => {
-      response.writeHead(200, { 'content-type': 'text/event-stream' })
-      frame(response, { choices: [{ finish_reason: null, delta: { content: 'here: ' } }] })
-      frame(response, { choices: [{ finish_reason: null, delta: { images: [generatedImagePart()] } }] })
-      frame(response, { choices: [{ finish_reason: 'stop', delta: {} }] })
-      frame(response, '[DONE]')
-      response.end()
-    })
-    running.push(upstream)
-    const attachment = { attachmentId: 'sha256:pic', mediaType: 'image/png', bytes: 8, width: 1, height: 1 }
-    const saved: unknown[] = []
-    const adapter = adapterFor(
-      routeFor(upstream.url, { models: [{ id: 'm', capabilities: { imageOutput: true } }] }),
-      () => Promise.resolve('sk-test'),
-      () => ({ saveImages: (inputs: unknown) => { saved.push(inputs); return Promise.resolve([attachment]) } } as never),
-    )
-    const chunks = await collect(adapter.stream(request()))
-    expect(saved).toEqual([[{ data: PNG_BYTES, mediaType: 'image/png' }]])
-    expect(chunks).toContainEqual({ type: 'block-end', index: 1, block: { type: 'image', attachment } })
-  })
-
-  it('fails an image from a model that never declared image output', async () => {
-    const upstream = await provider((response) => {
-      response.writeHead(200, { 'content-type': 'text/event-stream' })
-      frame(response, { choices: [{ finish_reason: null, delta: { images: [generatedImagePart()] } }] })
-      frame(response, { choices: [{ finish_reason: 'stop', delta: {} }] })
-      frame(response, '[DONE]')
-      response.end()
-    })
-    running.push(upstream)
-    const adapter = adapterFor(routeFor(upstream.url), () => Promise.resolve('sk-test'), () => attachmentStore())
-    const failure = await collect(adapter.stream(request())).catch((error: unknown) => error)
-    expect(String(failure)).toContain('without declaring image output')
-  })
-
-  it('fails an image the endpoint returned when no attachment provider is mounted', async () => {
-    const upstream = await provider((response) => {
-      response.writeHead(200, { 'content-type': 'text/event-stream' })
-      frame(response, { choices: [{ finish_reason: null, delta: { images: [generatedImagePart()] } }] })
-      frame(response, { choices: [{ finish_reason: 'stop', delta: {} }] })
-      frame(response, '[DONE]')
-      response.end()
-    })
-    running.push(upstream)
-    const adapter = adapterFor(routeFor(upstream.url, { models: [{ id: 'm', capabilities: { imageOutput: true } }] }))
-    const failure = await collect(adapter.stream(request())).catch((error: unknown) => error)
-    expect(String(failure)).toContain('no attachment provider is mounted')
   })
 
   it('fails an image request without a mounted attachment provider, before the endpoint sees it', async () => {
@@ -240,14 +201,16 @@ describe('owc profiles adapter', () => {
       { type: 'block-start', index: 0, blockType: 'text' },
       { type: 'text-delta', index: 0, text: 'hello' },
       { type: 'block-end', index: 0, block: { type: 'text', text: 'hello' } },
-      { type: 'usage', usage: { inputTokens: 3, outputTokens: 1, totalTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0 } },
-      { type: 'finish', reason: { kind: 'stop' } },
+      { type: 'usage', usage: { inputTokens: 3, outputTokens: 1, totalTokens: 4 } },
+      { type: 'finish', reason: { kind: 'stop' }, replayState: replayOf([null]) },
     ])
     expect(upstream.bodies[0]).toMatchObject({
       model: 'm',
       stream: true,
       messages: [{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hi' }],
     })
+    // Harness attribution still travels on every request.
+    expect(String(upstream.headers[0]?.['user-agent'])).toContain('deepseek-harness')
   })
 
   it('streams a text turn through an anthropic-messages route', async () => {
@@ -264,25 +227,21 @@ describe('owc profiles adapter', () => {
       { type: 'block-start', index: 0, blockType: 'text' },
       { type: 'text-delta', index: 0, text: 'hello' },
       { type: 'block-end', index: 0, block: { type: 'text', text: 'hello' } },
-      { type: 'usage', usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 } },
-      {
-        type: 'finish',
-        reason: { kind: 'stop' },
-        replayState: {
-          response: { kind: 'llm-service-lite-anthropic', version: 1, stopReason: 'end_turn', responseId: 'msg_1' },
-          blocks: [{ type: 'text' }],
-        },
-      },
+      { type: 'usage', usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 } },
+      { type: 'finish', reason: { kind: 'stop' }, replayState: replayOf([null]) },
     ])
     // This protocol has its own path, its own required cap, and its own headers.
     expect(upstream.paths[0]).toBe('/v1/messages')
-    expect(upstream.bodies[0]).toEqual({
+    expect(upstream.bodies[0]).toMatchObject({
       model: 'm',
       max_tokens: 512,
       stream: true,
       system: 'be brief',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
     })
+    expect(upstream.headers[0]?.['x-api-key']).toBe('sk-test')
+    // A Messages credential also travels in the Bearer spelling a gateway may expect.
+    expect(upstream.headers[0]?.authorization).toBe('Bearer sk-test')
   })
 
   it('answers a Messages call whose result never landed, so the endpoint accepts it', async () => {
@@ -299,7 +258,7 @@ describe('owc profiles adapter', () => {
         content: [{
           type: 'tool_result',
           tool_use_id: 'toolu_a',
-          content: 'Tool result missing: this call did not complete.',
+          content: [{ type: 'text', text: 'Tool result missing: this call did not complete.' }],
         }],
       },
     ])
@@ -317,40 +276,29 @@ describe('owc profiles adapter', () => {
       { type: 'block-start', index: 0, blockType: 'text' },
       { type: 'text-delta', index: 0, text: 'hello' },
       { type: 'block-end', index: 0, block: { type: 'text', text: 'hello' } },
-      { type: 'usage', usage: { inputTokens: 2, outputTokens: 2, totalTokens: 5, cacheReadTokens: 1, cacheWriteTokens: 0 } },
-      {
-        type: 'finish',
-        reason: { kind: 'stop' },
-        replayState: {
-          response: { kind: 'llm-service-lite-responses', version: 1, stopReason: 'completed', responseId: 'resp_1' },
-          blocks: [{ type: 'text', itemId: 'msg_1' }],
-        },
-      },
+      { type: 'usage', usage: { inputTokens: 2, outputTokens: 2, totalTokens: 5, cacheReadTokens: 1 } },
+      { type: 'finish', reason: { kind: 'stop' }, replayState: replayOf([null]) },
     ])
     expect(upstream.paths[0]).toBe('/v1/responses')
-    expect(upstream.bodies[0]).toEqual({
-      model: 'm',
-      stream: true,
-      instructions: 'be brief',
-      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
-      max_output_tokens: 512,
-    })
   })
 
-  it('drops a Responses call whose result never landed, so the endpoint accepts it', async () => {
+  it('drops a call whose result never landed from the Responses history', async () => {
     const upstream = await provider((response) => { responsesTurn(response) })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url, { interfaceType: 'openai-responses' }))
     await collect(adapter.stream(request({
       messages: [assistant([toolCall('call_a', 'shell', '{}')]), toolResult('call_b', 'stray')],
     })))
-    expect(upstream.bodies[0]?.input).toEqual([])
+    // The orphan result is dropped, and the call it never answered is repaired
+    // with the placeholder result instead of arriving unpaired.
+    const input = upstream.bodies[0]?.input as Array<Record<string, unknown>> | undefined
+    const text = JSON.stringify(input ?? [])
+    expect(text).not.toContain('stray')
+    expect(text).toContain('Tool result missing')
   })
 
   it('describes routes and models from the profile alone', async () => {
-    const upstream = await provider((response) => { textTurn(response) })
-    running.push(upstream)
-    const adapter = adapterFor(routeFor(upstream.url, {
+    const adapter = adapterFor(routeFor('http://127.0.0.1:1/v1', {
       displayName: 'Acme Gateway',
       models: [{ id: 'm', name: 'Acme One', contextWindow: 4096, maxTokens: 512, capabilities: { effort: ['low', 'high'] } }],
     }))
@@ -376,14 +324,8 @@ describe('owc profiles adapter', () => {
       reasoning: { defaultEffort: 'medium' },
     })
     expect(await adapter.resolveModel('gateway', 'unlisted')).toMatchObject({ id: 'unlisted', context: { contextWindow: 256_000 } })
-    // Every route states what its answers may carry; a model that declared
-    // image output states images as well as text.
+    // Every route states what its answers may carry: text, and only text.
     expect(await adapter.resolveModel('gateway', 'm')).toMatchObject({ outputModalities: ['text'] })
-    const drawing = adapterFor(routeFor('http://127.0.0.1:1/v1', {
-      models: [{ id: 'm', capabilities: { imageOutput: true } }],
-    }))
-    expect(await drawing.resolveModel('gateway', 'm')).toMatchObject({ outputModalities: ['text', 'image'] })
-    expect(await drawing.listModels('gateway')).toMatchObject([{ id: 'm', outputModalities: ['text', 'image'] }])
     // Mid-history capabilities are declared only where they were declared: a
     // route that named none keeps the harness restating prompt and tools.
     expect(await adapter.resolveModel('gateway', 'm')).not.toHaveProperty('systemPromptUpdate')
@@ -419,10 +361,9 @@ describe('owc profiles adapter', () => {
     const occurrence = image('sha256:a', { width: 1500, height: 750 }) as ImageBlock
     expect(adapter.imageRequestPricing('gateway', 'm')?.priceImages([occurrence]))
       .toEqual([{ visualTokens: 1500, text: '' }])
-    // A text-only route prices the substitution the runtime performs, an
-    // image route that declared no accounting answers nothing — which leaves
-    // the meter's own heuristic in place — and an unknown route answers
-    // nothing at all.
+    // A text-only route prices the substitution the runtime performs, an image
+    // route that declared no accounting answers nothing — which leaves the
+    // meter's own heuristic in place — and an unknown route answers nothing.
     expect(adapter.imageRequestPricing('gateway', 'plain')?.priceImages([occurrence])
       .map(price => price.visualTokens)).toEqual([0])
     expect(adapter.imageRequestPricing('gateway', 'undeclared')).toBeUndefined()
@@ -464,7 +405,17 @@ describe('owc profiles adapter', () => {
     })
   })
 
-  it('reports a non-JSON gateway failure with the status and the body text', async () => {
+  it('reports an rejected credential as a provider auth failure', async () => {
+    const upstream = await provider((response) => {
+      response.writeHead(401, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'bad key' } }))
+    })
+    running.push(upstream)
+    const adapter = adapterFor(routeFor(upstream.url))
+    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'AUTH', failure: { status: 401 } })
+  })
+
+  it('reports a non-JSON gateway failure with its status', async () => {
     const upstream = await provider((response) => {
       response.writeHead(502, { 'content-type': 'text/plain' })
       response.end('bad gateway')
@@ -472,6 +423,16 @@ describe('owc profiles adapter', () => {
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
     await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'TRANSPORT' })
+  })
+
+  it('reports an oversized prompt as the code compaction reacts to', async () => {
+    const upstream = await provider((response) => {
+      response.writeHead(400, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'prompt is too long: 208310 tokens > 200000 maximum' } }))
+    })
+    running.push(upstream)
+    const adapter = adapterFor(routeFor(upstream.url))
+    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
   })
 
   it('ends a stalled stream with a timeout instead of holding the turn open', async () => {
@@ -501,10 +462,9 @@ describe('owc profiles adapter', () => {
     await expect(pending).rejects.toMatchObject({ code: 'ABORTED' })
   })
 
-
   it('reports the request-image projection its serializer uses', () => {
     const source = {
-      attachmentId: 'sha256:' + 'a'.repeat(64),
+      attachmentId: ('sha256:' + 'a'.repeat(64)) as ImageAttachmentRef['attachmentId'],
       mediaType: 'image/png' as const,
       bytes: 3 * 1024 * 1024,
       width: 2400,
@@ -526,7 +486,7 @@ describe('owc profiles adapter', () => {
     expect(target.width).toBeLessThan(source.width)
     expect(target.height).toBeLessThan(source.height)
     expect(target.width * target.height).toBeLessThanOrEqual(512 * 512)
-    expect(target.maxBytes).toBe(2 * 1024 * 1024)
+    expect(target.maxImageBytes).toBe(2 * 1024 * 1024)
     // Token pricing measures the same occurrence in the same projection.
     const occurrence = image('sha256:a', source) as ImageBlock
     expect(adapter.imageRequestPricing('gateway', 'shot')?.priceImages([occurrence]))
@@ -561,5 +521,6 @@ describe('owc profiles adapter', () => {
     const adapter = adapterFor(routeFor(upstream.url), () => Promise.resolve(undefined))
     const chunks = await collect(adapter.stream(request()))
     expect(chunks).toContainEqual({ type: 'text-delta', index: 0, text: 'anonymous' })
+    expect(upstream.headers[0]?.authorization).toBeUndefined()
   })
 })

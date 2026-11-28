@@ -468,9 +468,6 @@ export function validateConfig(config: ClientConfig): ProfileProblem[] {
         && !(THINKING_STYLES as readonly string[]).includes(capabilities.thinkingStyle)) {
         problems.push({ path: `${modelPath}.capabilities.thinkingStyle`, key: 'thinkingStyleUnknown' })
       }
-      if (capabilities.imageOutput === true && protocol === 'anthropic-messages') {
-        problems.push({ path: `${modelPath}.capabilities.imageOutput`, key: 'imageOutputProtocol' })
-      }
       const carriesImages = declaredModalities.includes('image')
       if (!carriesImages && (model.imagePixelBudget !== undefined
         || model.imageMaxBytes !== undefined

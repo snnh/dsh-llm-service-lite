@@ -360,15 +360,6 @@ describe('profile validation', () => {
     } as never)).toThrow(/unknown modality/)
   })
 
-  it('carries an image-output declaration, and refuses one the named protocol cannot serve', () => {
-    expect(resolved({ models: [{ id: 'm', capabilities: { imageOutput: true } }] }).models[0]?.imageOutput).toBe(true)
-    expect(resolved({ models: [{ id: 'm' }] }).models[0]?.imageOutput).toBe(false)
-    expect(refused({
-      interfaceType: 'anthropic-messages',
-      models: [{ id: 'm', capabilities: { imageOutput: true } }],
-    })).toMatch(/no assistant image part/)
-  })
-
   it('materializes a model\'s declared request parameters, and leaves each one absent otherwise', () => {
     const declared = resolved({
       models: [{ id: 'm', defaults: { temperature: 0.4, topP: 0.9, topK: 40, maxTokens: 2048 } }],

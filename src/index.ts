@@ -8,6 +8,12 @@
  * harness seam, so a deployment configures providers once, in one place, and a
  * gateway reaches the same code path as a first-party endpoint.
  *
+ * The protocol wires themselves are not implemented here: they come from
+ * `@snnh/llm-api`, which owns request bodies, authentication, retries, SSE
+ * framing, error classification, and model listing. This plugin resolves the
+ * profiles, registers the routes, and carries the harness seam across to that
+ * library.
+ *
  * The package is also its own bundle: `cordis.patch.yml` inserts the plugin row
  * below, so installing it into a profile mounts it without a hand-written
  * entry. A composition that mounts the row itself — as this example does —
@@ -47,15 +53,17 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 
 import type { Context } from '@deepseek-ai/cordis'
-import { assertUsableApiKey, LlmError } from '@deepseek-ai/dsh-llm'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { OwcProfilesAdapter } from './adapter.ts'
+import { assertUsableApiKey } from './api-key.ts'
 import { Config, type Options, type OwcProviderProfile } from './config.ts'
 import { discoverEndpointModels, type DiscoverEndpointModelsOptions } from './discovery.ts'
 import { declaredDefaultsOf, type ModelDefaultsSeam } from './model-defaults.ts'
 import { ConcurrencyLimiter } from './limiter.ts'
+import { LlmApiRuntime } from './runtime.ts'
 import {
   assertServiceable,
   registrationFacts,
@@ -84,12 +92,17 @@ export { resolveProfiles, modelOf } from './profiles.ts'
 export type { ResolvedOwcModel, ResolvedOwcProviderProfile } from './profiles.ts'
 export { convertOfficialProvider } from './official-catalog.ts'
 export type { OfficialCatalogConversion, OfficialCatalogProfile } from './official-catalog.ts'
-export {
-  DISCOVERY_MAX_RESPONSE_BYTES,
-  discoverEndpointModels,
-  LISTABLE_INTERFACE_TYPES,
-} from './discovery.ts'
+export { discoverEndpointModels } from './discovery.ts'
 export type { DiscoverEndpointModelsOptions } from './discovery.ts'
+export { assertUsableApiKey, normalizeApiKey } from './api-key.ts'
+export type { ApiKeyUse } from './api-key.ts'
+export { LlmApiRuntime, llmApiConfigOf } from './runtime.ts'
+export { chatRequestOf, toMessages, MISSING_RESULT_TEXT } from './request.ts'
+export { tokenUsageOf, translateStream } from './stream.ts'
+export type { StreamContext } from './stream.ts'
+export { translateFailure } from './failure.ts'
+export { combineReasoning, replayEntriesOf, replayEnvelope, REPLAY_KIND, REPLAY_VERSION } from './replay.ts'
+export type { ReplayEntry, ReasoningReplay, ReplayResponse } from './replay.ts'
 
 /**
  * Plugin name, and the settings namespace this instance owns when its mounting
@@ -158,9 +171,13 @@ export function apply(ctx: Context, config: Config): void {
   const claimSignature = (claims: ReadonlyMap<string, string>): string =>
     [...claims].map(([provider, owner]) => `${provider}\u0000${owner}`).sort().join('\u0001')
 
-  ctx.on('internal/config', function (this: import('@deepseek-ai/cordis').Fiber, _raw, next) {
+  // The candidate hook receives the fiber being configured: cordis 4.2 passes
+  // it as the first argument, where earlier lines bound it as `this`. Stored
+  // reads and sibling fibers pass through untouched; only this instance's own
+  // write is validated.
+  ctx.on('internal/config', (fiber, next) => {
     const raw: unknown = next()
-    if (this !== ctx.fiber) return raw
+    if (fiber !== ctx.fiber) return raw
     const candidate = Config(raw as Options)
     const previousProviders = structuredClone(config.providers.get()) as Readonly<Record<string, OwcProviderProfile>>
     assertServiceable(
@@ -228,6 +245,10 @@ export function apply(ctx: Context, config: Config): void {
     return limiter
   }
 
+  // One library runtime for every route: a route's instance is rebuilt when its
+  // profile or its resolved credential changes, and discovery builds throwaway
+  // instances from the same code path.
+  const runtime = new LlmApiRuntime()
   const adapter = new OwcProfilesAdapter({
     profiles,
     limiter: limiterFor,
@@ -235,6 +256,7 @@ export function apply(ctx: Context, config: Config): void {
     // The attachment provider arrives with the profile that needs it; a
     // deployment serving text-only routes never mounts one.
     resolveAttachments: () => ctx.get('attachments'),
+    runtime,
   })
   let directory: DirectoryRegistrationHandle | undefined
   let registeredDirectory: unknown

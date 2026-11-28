@@ -46,15 +46,15 @@ export type ServiceLiteKey =
   | 'capabilities' | 'modalities' | 'modalityText' | 'modalityImage' | 'modalityVideo'
   | 'effort' | 'effortHint' | 'effortMinimal' | 'effortLow' | 'effortMedium' | 'effortHigh' | 'effortXhigh' | 'effortMax' | 'effortUltra'
   | 'effortEmptyHint' | 'effortRecommendation' | 'effortUnsetShort' | 'thinking' | 'thinkingHint' | 'thinkingStyle' | 'thinkingStyleDefault'
-  | 'reasoningCount' | 'toolsOff' | 'modelImageShort' | 'capabilitiesMissingShort' | 'editModel' | 'useRecommended'
+  | 'reasoningCount' | 'toolsOff' | 'capabilitiesMissingShort' | 'editModel' | 'useRecommended'
   | 'recommendedCapabilities' | 'noRecommendation'
-  | 'reasoningContent' | 'tools' | 'imageOutput' | 'imageOutputHint' | 'responsesEncryptedReplay'
+  | 'reasoningContent' | 'tools' | 'responsesEncryptedReplay'
   | 'advancedTitle' | 'advancedHint' | 'protocolAnthropic' | 'protocolChat' | 'protocolResponses'
   | 'protocolRequired' | 'baseURLInvalid' | 'credentialConflict' | 'promptCachingProtocol' | 'includeUsageProtocol'
   | 'maxConcurrentInvalid' | 'idleTimeoutInvalid' | 'defaultContextInvalid' | 'defaultMaxTokensInvalid'
   | 'modelIdRequired' | 'modelDuplicate' | 'modelContextInvalid' | 'modelMaxTokensInvalid'
   | 'modalityUnknown' | 'effortUnknown' | 'thinkingUnknown' | 'thinkingStyleUnknown'
-  | 'imageOutputProtocol' | 'imageAccountingWithoutImage' | 'imageBudgetInvalid'
+  | 'imageAccountingWithoutImage' | 'imageBudgetInvalid'
   | 'temperatureInvalid' | 'topPInvalid' | 'topKInvalid' | 'topKProtocol'
   | 'discoveryTitle' | 'discoveryHint' | 'discoveryFetch' | 'discoveryFetching' | 'discoveryEmpty'
   | 'discoveryRefused' | 'discoveryFound' | 'discoveryAdd' | 'discoveryAddAll' | 'discoveryAddNamed' | 'discoveryAllAdded'
@@ -229,7 +229,6 @@ export const en: Record<ServiceLiteKey, string> = {
   effortRecommendation: 'Documented levels: {levels}',
   reasoningCount: 'Reasoning: {count}',
   toolsOff: 'No tools',
-  modelImageShort: 'Image output',
   capabilitiesMissingShort: 'Defaults available',
   editModel: 'Edit model',
   useRecommended: 'Use recommended',
@@ -241,8 +240,6 @@ export const en: Record<ServiceLiteKey, string> = {
   thinkingStyleDefault: 'Effort only (no switch)',
   reasoningContent: 'Returns reasoning in reasoning_content',
   tools: 'Accepts tool declarations',
-  imageOutput: 'Answers with images',
-  imageOutputHint: 'The adapter stores generated images through the attachment provider and republishes them as image blocks.',
   responsesEncryptedReplay: 'Replays signed reasoning items (Responses)',
   advancedTitle: 'Advanced request body',
   advancedHint: 'The object is merged into every request body as-is. Model, messages, and streaming fields stay owned by the adapter.',
@@ -266,7 +263,6 @@ export const en: Record<ServiceLiteKey, string> = {
   effortUnknown: 'Unknown effort level "{value}".',
   thinkingUnknown: 'Unknown thinking mode "{value}".',
   thinkingStyleUnknown: 'Not a thinking-switch spelling this adapter carries.',
-  imageOutputProtocol: 'The Anthropic Messages protocol has no assistant image part.',
   imageAccountingWithoutImage: 'Image accounting needs the image input modality.',
   imageBudgetInvalid: 'Enter a positive whole number.',
   temperatureInvalid: 'Enter a temperature between 0 and 2.',
@@ -473,7 +469,6 @@ export const zh: Record<ServiceLiteKey, string> = {
   effortRecommendation: '文档档位：{levels}',
   reasoningCount: '推理 {count} 档',
   toolsOff: '无工具',
-  modelImageShort: '图片输出',
   capabilitiesMissingShort: '可补全',
   editModel: '编辑模型',
   useRecommended: '使用推荐',
@@ -485,8 +480,6 @@ export const zh: Record<ServiceLiteKey, string> = {
   thinkingStyleDefault: '只发档位（无开关）',
   reasoningContent: '在 reasoning_content 返回推理',
   tools: '接受工具声明',
-  imageOutput: '会用图片作答',
-  imageOutputHint: '适配器会经附件提供方落盘生成的图片，并重新发布为图片块。',
   responsesEncryptedReplay: '回传签名推理条目（Responses）',
   advancedTitle: '高级请求体',
   advancedHint: '该对象会原样合并到每个请求体；模型、消息与流式字段仍由适配器管理。',
@@ -510,7 +503,6 @@ export const zh: Record<ServiceLiteKey, string> = {
   effortUnknown: '未知推理档位「{value}」。',
   thinkingUnknown: '未知思考模式「{value}」。',
   thinkingStyleUnknown: '不是本适配器支持的思考开关写法。',
-  imageOutputProtocol: 'Anthropic Messages 协议没有助手图片部件。',
   imageAccountingWithoutImage: '图片计费需要声明 image 输入模态。',
   imageBudgetInvalid: '请输入正整数。',
   temperatureInvalid: '请输入 0 到 2 之间的温度。',

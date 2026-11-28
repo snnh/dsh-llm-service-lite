@@ -302,7 +302,6 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
                       {(capabilities.effort ?? []).length === 0 && suggestedCapabilities(model.id, protocol)?.effort === undefined
                         ? <Chip>{t('effortUnsetShort')}</Chip>
                         : null}
-                      {capabilities.imageOutput === true ? <Chip>{t('modelImageShort')}</Chip> : null}
                     </span>
                     <span className="dsl-chevron" aria-hidden="true">{selected === index ? '−' : '›'}</span>
                   </button>
@@ -570,17 +569,6 @@ function ModelDetail(props: {
             disabled={disabled}
             onChange={(checked) => { setCapabilities({ tools: checked ? undefined : false }) }}
           />
-          {props.protocol === 'anthropic-messages'
-            ? null
-            : (
-              <Toggle
-                label={t('imageOutput')}
-                checked={capabilities.imageOutput === true}
-                hint={t('imageOutputHint')}
-                disabled={disabled}
-                onChange={(checked) => { setCapabilities({ imageOutput: checked ? true : undefined }) }}
-              />
-            )}
           {props.protocol === 'openai-responses'
             ? (
               <Toggle
