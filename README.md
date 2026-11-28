@@ -120,18 +120,23 @@ This package drives the public seam of `@deepseek-ai/dsh-llm` and the
 `@deepseek-ai/cordis` service layer, so it runs against a published harness
 rather than a checkout: its peers are the harness packages, and the profile
 that loads it already owns the copies the runtime uses. The development
-baseline is harness `0.2.3-alpha.2` with `@deepseek-ai/cordis` `4.2.0-alpha.1` —
+baseline is harness `0.2.3-alpha.3` with `@deepseek-ai/cordis` `4.2.0-alpha.2` —
 `devDependencies` and `peerDependencies` name that line, and the test suite runs
 against it. It requires Node 24, which both the harness line and
 `@snnh/llm-api` require.
 
-The line brought three breaking changes the package absorbs. The
+The line brought breaking changes the package absorbs. The
 `internal/config` candidate hook now receives the fiber it validates as its
 first argument instead of binding it as `this`, so the write guard reads the
 fiber it is given. A fiber keeps the resolved document — the one carrying
 volatile references — on `effectiveConfig`, while `config` is the raw input
 retained for the next activation. And `assertUsableApiKey` moved out of
-`@deepseek-ai/dsh-llm`; the same diagnosis lives in `src/api-key.ts`.
+`@deepseek-ai/dsh-llm`; the same diagnosis lives in `src/api-key.ts`. Its last
+step hands every slot component two more pieces of the renderer's standard kit
+(`useDocumentPortal`, `useDocumentViewport`) and adds the retryable
+`INVALID_TOOL_ARGUMENTS` failure code, which `src/failure.ts` now raises for a
+tool call whose streamed arguments never became JSON — the library calls that
+condition a rejected request, which the harness treats as terminal.
 
 Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
 fork are used when the running harness carries them and skipped when it does

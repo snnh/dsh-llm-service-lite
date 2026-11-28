@@ -64,6 +64,16 @@ describe('failures without a status', () => {
     expect(translated('ABORTED', 'cancelled').code).toBe('ABORTED')
   })
 
+  it('repeats a tool call whose arguments never became JSON', () => {
+    // The harness repeats this code by default; the library calls the same
+    // condition a rejected request, which would end the turn instead.
+    expect(translated('INVALID_REQUEST', '工具 shell 的参数不是合法 JSON').code).toBe('INVALID_TOOL_ARGUMENTS')
+    expect(translated('INVALID_REQUEST', '工具 shell 的参数不是合法 JSON（流可能被截断）').code)
+      .toBe('INVALID_TOOL_ARGUMENTS')
+    // Any other rejected request stays terminal.
+    expect(translated('INVALID_REQUEST', 'tools must be an array').code).toBe('INVALID_REQUEST')
+  })
+
   it('classifies an in-band failure by its message', () => {
     expect(translated('INVALID_REQUEST', 'rate_limit_error').code).toBe('RATE_LIMIT')
     expect(translated('INVALID_REQUEST', 'authentication failed').code).toBe('AUTH')

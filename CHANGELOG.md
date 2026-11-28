@@ -4,6 +4,35 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.3.1 — 2026-11-29
+
+Verified against DeepSeek Harness `0.2.3-alpha.3` with `@deepseek-ai/cordis`
+`4.2.0-alpha.2` (tests: 25 files / 351 cases). The harness line moved within
+`0.2.3`: every pin and peer range follows it, and the package absorbs the two
+additions that line made.
+
+### Changed
+
+- **Harness `0.2.3-alpha.3`.** `cordis` moves to `4.2.0-alpha.2`, the loader to
+  `1.2.0-alpha.2`, and `schemastery` to `3.20.0-alpha.2`; every harness package
+  it pins moves with them.
+- **`INVALID_TOOL_ARGUMENTS`.** A tool call whose streamed arguments never
+  became valid JSON now carries the harness's own retryable code instead of the
+  terminal `INVALID_REQUEST` the library reports — one attempt is what a
+  truncated argument stream is worth, and the default retry policy repeats it.
+- **The renderer's standard kit.** A slot component now also receives
+  `useDocumentPortal` and `useDocumentViewport`, so the page's props type names
+  them and the specs stub them. The page itself needs neither: it composes the
+  settings form the Plugins page already seats.
+
+### Fixed
+
+- **A cancelled discovery leaves nothing unobserved.** A discovery abandoned
+  before its request started returned `ABORTED` and never looked at the library
+  promise it had already created, so the request settled as an unhandled
+  rejection once its endpoint closed. Vitest 4 fails a run over one, which is
+  how CI caught it.
+
 ## 0.3.0 — 2026-11-28
 
 Verified against DeepSeek Harness `0.2.3-alpha.2` with `@deepseek-ai/cordis`

@@ -6,6 +6,7 @@
  * replaced with a pass-through because the real primitive loads a CSS module,
  * while every other client primitive import in the component graph is type-only.
  */
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -56,6 +57,10 @@ function pageProps(state: ServiceLitePageSnapshot, view: 'summary' | 'page'): Se
     discard: () => {},
     storeKey: async () => undefined,
     discover: async () => ({ kind: 'found', models: [] }),
+    // The renderer's standard kit: a page this plugin declares receives these
+    // from the mount, and the summary and page need neither.
+    useDocumentPortal: () => props => createElement('div', null, props.children),
+    useDocumentViewport: () => ({ width: 1024, height: 768 }),
   }
 }
 

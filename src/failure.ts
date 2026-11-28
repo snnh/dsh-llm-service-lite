@@ -46,6 +46,18 @@ const PROVIDER_CONTEXT_OVERFLOW =
 const PROVIDER_QUOTA_EXHAUSTED = /credit balance is too low/iu
 
 /**
+ * The library's wording for a tool call whose streamed arguments never became
+ * valid JSON.
+ *
+ * All three wires raise it the same way, and the harness has a code of its own
+ * for it — one its default retry policy repeats — because a truncated argument
+ * stream is worth one more attempt rather than a failed turn. The library
+ * reports it as a rejected request, which the harness treats as terminal, so it
+ * is split back out here.
+ */
+const TOOL_ARGUMENTS_UNPARSEABLE = /参数不是合法 JSON/iu
+
+/**
  * Classify one failure by the status, code, and message the library reported.
  * @param status - HTTP status the provider returned, when the failure carried one.
  * @param code - the library's own code.
@@ -66,6 +78,7 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
 
   // No status: the failure happened before a response existed, or arrived in
   // band. The library's own code is accurate for those it raises itself.
+  if (code === 'INVALID_REQUEST' && TOOL_ARGUMENTS_UNPARSEABLE.test(detail)) return 'INVALID_TOOL_ARGUMENTS'
   switch (code) {
     case 'ABORTED': return 'ABORTED'
     case 'MISSING_CREDENTIAL': return 'MISSING_CREDENTIAL'

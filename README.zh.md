@@ -95,14 +95,17 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 
 本包走 `@deepseek-ai/dsh-llm` 的公开缝与 `@deepseek-ai/cordis` 的服务层，因此它面向**已发布的
 harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，而加载它的 profile 本就持有运行时
-使用的那份拷贝。开发基线是 harness `0.2.3-alpha.2` 与 `@deepseek-ai/cordis` `4.2.0-alpha.1`——
+使用的那份拷贝。开发基线是 harness `0.2.3-alpha.3` 与 `@deepseek-ai/cordis` `4.2.0-alpha.2`——
 `devDependencies` 与 `peerDependencies` 都指向这条线，测试套件也在它之上运行。它要求 Node 24，
 这条 harness 线与 `@snnh/llm-api` 都如此要求。
 
-这条线带来三处破坏性变更，本包已经吸收：`internal/config` 候选钩子现在把被校验的 fiber 作为
+这条线带来的破坏性变更，本包已经吸收：`internal/config` 候选钩子现在把被校验的 fiber 作为
 第一个参数传入，而不是绑成 `this`，因此写入守卫读它收到的那个 fiber；fiber 把**解析后的文档**
 （也就是带 volatile 引用的那份）放在 `effectiveConfig` 上，`config` 只保留原始入参；
-`assertUsableApiKey` 已从 `@deepseek-ai/dsh-llm` 移除，同样的诊断现在位于 `src/api-key.ts`。
+`assertUsableApiKey` 已从 `@deepseek-ai/dsh-llm` 移除，同样的诊断现在位于 `src/api-key.ts`；
+最近一次小版本还给每个插槽组件多送了两件渲染器标准套件（`useDocumentPortal`、`useDocumentViewport`），
+并新增可重试的 `INVALID_TOOL_ARGUMENTS` 失败码——工具调用的参数流最终不是合法 JSON 时，`src/failure.ts`
+现在报这个码；该库把同一情况称为请求被拒，而 harness 对它按终局处理。
 
 有两条[已归档 dsh-lite](https://github.com/snnh/dsh-lite) fork 专属声明：运行时的 harness
 带它们就用，不带就跳过——一条是配置界面查询"某个模型 id 该声明什么"的模型默认值注册缝，另一条
