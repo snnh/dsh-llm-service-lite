@@ -36,6 +36,18 @@ import type { ResolvedOwcModel, ResolvedOwcProviderProfile } from './profiles.ts
  */
 export const MISSING_RESULT_TEXT = 'Tool result missing: this call did not complete.'
 
+/**
+ * What one assistant turn states when nothing else survives translation — a
+ * turn whose reasoning lost its signature and whose calls were all declared by
+ * an earlier turn.
+ *
+ * The Messages protocol refuses an empty turn and reads the history as
+ * alternating roles, so such a turn has to be said to exist; the marker states
+ * the omission rather than inventing a sentence for the model. The two
+ * OpenAI wires take an empty turn, so they drop it instead.
+ */
+export const TRIMMED_TURN_TEXT = '[context trimmed]'
+
 /** The text one message contributes, in block order. */
 function textOf(message: { readonly content: readonly ContentBlock[] }): string {
   return message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
@@ -280,6 +292,8 @@ export function toMessages(
             },
             ...reasoning === undefined ? {} : { reasoning },
           })
+        } else if (profile.interfaceType === 'anthropic-messages') {
+          out.push({ role: 'assistant', content: TRIMMED_TURN_TEXT })
         }
         for (const call of calls) {
           const id = String(call.id)
@@ -328,6 +342,40 @@ function toolInputOf(argumentsJson: string): Record<string, unknown> {
 }
 
 /**
+ * The sampling parameters the Messages wire has to be told about explicitly.
+ *
+ * `@snnh/llm-api` maps a request's sampling fields onto the two OpenAI wires,
+ * while its Messages adapter carries none of them: a route that declares
+ * sampling defaults, or a caller that states a temperature or a stop sequence,
+ * would have every one of them dropped. They travel through the library's
+ * extra-body channel instead, which is merged into the body last — the same
+ * precedence this plugin's own Messages wire had, without a second request
+ * builder beside the library's.
+ *
+ * @param profile - the route the request is sent on.
+ * @param model - the route's declared facts for this model.
+ * @param options - the assembled request.
+ * @returns the extra body fields, or undefined when the route needs none.
+ */
+function samplingExtraOf(
+  profile: ResolvedOwcProviderProfile,
+  model: ResolvedOwcModel,
+  options: GenerateOptions,
+): Record<string, unknown> | undefined {
+  if (profile.interfaceType !== 'anthropic-messages') return undefined
+  // A caller's own value always wins; the model's declared default is written
+  // only where the caller stated none.
+  const temperature = options.temperature ?? model.defaults.temperature
+  const extra: Record<string, unknown> = {
+    ...temperature === undefined ? {} : { temperature },
+    ...model.defaults.topP === undefined ? {} : { top_p: model.defaults.topP },
+    ...model.defaults.topK === undefined ? {} : { top_k: model.defaults.topK },
+    ...options.stop === undefined || options.stop.length === 0 ? {} : { stop_sequences: [...options.stop] },
+  }
+  return Object.keys(extra).length === 0 ? undefined : extra
+}
+
+/**
  * Assemble the library request for one call.
  *
  * @param options - the assembled request.
@@ -355,6 +403,7 @@ export function chatRequestOf(
     }))
     : undefined
   const deferredTools = tools?.flatMap(tool => tool.deferLoading === true ? [tool.name] : [])
+  const extra = samplingExtraOf(profile, model, options)
   return {
     model: model.id,
     provider: profile.provider,
@@ -372,6 +421,7 @@ export function chatRequestOf(
     ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
     ...options.temperature === undefined ? {} : { temperature: options.temperature },
     ...options.stop === undefined || options.stop.length === 0 ? {} : { stop: [...options.stop] },
+    ...extra === undefined ? {} : { extra },
     signal,
   }
 }

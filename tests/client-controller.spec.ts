@@ -90,8 +90,8 @@ interface FakeForm {
 }
 
 /**
- * A settings form that starts unloaded and is delivered values later, copied
- * from the pattern `/share/work/dsh-role-config/tests/controller.spec.ts` uses.
+ * A settings form that starts unloaded and is delivered values later: the shape
+ * a Host-backed scope presents while its first read is still in flight.
  */
 function fakeForm(options: { writable?: boolean } = {}): FakeForm {
   const listeners = new Set<() => void>()

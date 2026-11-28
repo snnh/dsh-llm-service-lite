@@ -7,7 +7,7 @@ package's own patch releases are independent.
 ## 0.3.0 — 2026-11-28
 
 Verified against DeepSeek Harness `0.2.3-alpha.2` with `@deepseek-ai/cordis`
-`4.2.0-alpha.1` (tests: 25 files / 346 cases). The protocol wires are no longer
+`4.2.0-alpha.1` (tests: 25 files / 349 cases). The protocol wires are no longer
 implemented here: they come from [`@snnh/llm-api`](https://github.com/snnh/llm-api),
 pinned to a commit in `dependencies`. This plugin keeps the provider profiles,
 the configuration surfaces, and everything the harness seam asks of an adapter.
@@ -33,6 +33,12 @@ the configuration surfaces, and everything the harness seam asks of an adapter.
   stays terminal `QUOTA`, `401`/`403` are `AUTH`, `5xx` is `SERVER`, and an
   oversized prompt — including Anthropic's `prompt is too long` and
   `request_too_large` — is `CONTEXT_WINDOW_EXCEEDED` so compaction runs.
+- **Messages-wire parity.** The library maps a request's sampling fields onto
+  the two OpenAI wires only, so `temperature`, the profile's `topP`/`topK`, and
+  stop sequences travel to a Messages route through the library's extra-body
+  channel, spelled `top_p`/`top_k`/`stop_sequences`. An assistant turn that
+  carries nothing keeps its place as `[context trimmed]`: the protocol reads
+  the history as alternating roles and refuses an empty turn.
 - **Reasoning replay.** Signed thinking keeps its provider value in one
   adapter-private envelope on the terminal `finish`, keyed by emitted block
   index (`src/replay.ts`). A Messages turn whose signatures are all gone sends no
@@ -47,6 +53,9 @@ the configuration surfaces, and everything the harness seam asks of an adapter.
   `maxImageBytes` and `imageTargetBytes` instead of `maxBytes`.
 - **Node 24.** `engines` names `>=24.0.0`, which both `0.2.3-alpha.2` and
   `@snnh/llm-api` require; the CI matrix runs Node 24 once.
+- **A clean build.** `pnpm run build` clears `lib/` before it emits, so a module
+  deleted from `src/` cannot leave a declaration behind in the published
+  tarball — the seven removed wires had outlived their sources there.
 
 ### Removed
 

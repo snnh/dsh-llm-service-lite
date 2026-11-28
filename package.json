@@ -71,7 +71,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "pnpm run typecheck && tsdown && node build/client-bundle.mjs",
+    "build": "pnpm run clean && pnpm run typecheck && tsdown && node build/client-bundle.mjs",
     "typecheck": "tsc -b tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",

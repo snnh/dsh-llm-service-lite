@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { chatRequestOf, MISSING_RESULT_TEXT, toMessages } from '../src/request.ts'
+import { chatRequestOf, MISSING_RESULT_TEXT, toMessages, TRIMMED_TURN_TEXT } from '../src/request.ts'
 import { replayEnvelope, REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
 import {
@@ -290,6 +290,56 @@ describe('request fields', () => {
       models: [{ id: 'm', capabilities: { tools: false } }],
     })
     expect(mapped(profile, { tools: [toolSchema()] })).not.toHaveProperty('tools')
+  })
+
+  it("spells the Messages wire's sampling parameters in its own vocabulary", () => {
+    const profile = routeFor('anthropic-messages', {
+      models: [{ id: 'm', defaults: { temperature: 0.3, topP: 0.9, topK: 5 } }],
+    })
+    // The library's Messages adapter carries none of these fields, so a route
+    // that declares them asks for them through the extra-body channel.
+    expect(mapped(profile, { temperature: 0.7, stop: ['END'] }).extra).toEqual({
+      temperature: 0.7,
+      top_p: 0.9,
+      top_k: 5,
+      stop_sequences: ['END'],
+    })
+    // A caller's value wins over the declared default; the rest still travels.
+    expect(mapped(profile).extra).toEqual({ temperature: 0.3, top_p: 0.9, top_k: 5 })
+  })
+
+  it('keeps a Messages turn that carries nothing, so the roles still alternate', () => {
+    // A turn whose reasoning could not be replayed and whose calls an earlier
+    // turn already declared: the protocol refuses an empty turn and does not
+    // merge roles, so the omission is stated instead of the turn dropped.
+    const profile = routeFor('anthropic-messages')
+    const empty = assistant([])
+    const messages = toMessages(
+      request({ messages: [user([text('one')]), empty, user([text('two')])] }),
+      profile,
+      modelOf(profile, 'm'),
+      new Map(),
+    ).messages
+    expect(messages).toEqual([
+      { role: 'user', content: 'one' },
+      { role: 'assistant', content: TRIMMED_TURN_TEXT },
+      { role: 'user', content: 'two' },
+    ])
+    // The OpenAI wires take an empty turn or drop it without consequence.
+    const chat = routeFor('openai-chat-completions')
+    expect(toMessages(
+      request({ messages: [user([text('one')]), empty, user([text('two')])] }),
+      chat,
+      modelOf(chat, 'm'),
+      new Map(),
+    ).messages).toEqual([{ role: 'user', content: 'one' }, { role: 'user', content: 'two' }])
+  })
+
+  it('leaves the two OpenAI wires to the library', () => {
+    const profile = routeFor('openai-chat-completions', {
+      models: [{ id: 'm', defaults: { temperature: 0.3 } }],
+    })
+    expect(mapped(profile, { temperature: 0.7 })).not.toHaveProperty('extra')
   })
 
   it('sends no fields the caller left open', () => {
