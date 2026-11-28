@@ -146,6 +146,10 @@ function unreadableListing(failure: LlmError): LlmError {
 function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return work
   if (signal.aborted) {
+    // The request was already under way when the caller left: it still settles,
+    // so its outcome is observed here rather than left to surface as an
+    // unhandled rejection in the host's process.
+    void work.catch(() => {})
     return Promise.reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED'))
   }
   return new Promise<T>((resolve, reject) => {

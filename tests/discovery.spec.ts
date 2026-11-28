@@ -41,12 +41,18 @@ async function startEndpoint(handler: (response: ServerResponse, request: Record
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('the endpoint did not bind a port')
+  let closed: Promise<void> | undefined
   return {
     url: `http://127.0.0.1:${String(address.port)}`,
     requests,
-    close: () => new Promise<void>((resolve, reject) => {
+    // Closing twice is what a test that shuts its endpoint down itself needs,
+    // and the second call has nothing left to wait for.
+    close: () => closed ??= new Promise<void>((resolve, reject) => {
       server.closeAllConnections()
-      server.close((error) => { if (error === undefined) resolve(); else reject(error) })
+      server.close((error) => {
+        if (error === undefined || (error as { code?: string }).code === 'ERR_SERVER_NOT_RUNNING') resolve()
+        else reject(error)
+      })
     }),
   }
 }
@@ -180,6 +186,27 @@ describe('draft interrogation', () => {
     controller.abort()
     await expect(discoverEndpointModels(upstream.url, undefined, controller.signal))
       .rejects.toMatchObject({ code: 'ABORTED' })
+  })
+
+  it('leaves no unobserved request behind a cancelled discovery', async () => {
+    const upstream = await serving(() => { /* never answers within this test */ })
+    const rejected: unknown[] = []
+    const listener = (reason: unknown): void => { rejected.push(reason) }
+    process.on('unhandledRejection', listener)
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      await expect(discoverEndpointModels(upstream.url, undefined, controller.signal))
+        .rejects.toMatchObject({ code: 'ABORTED' })
+      // The library's request outlives the caller's cancellation, so it is
+      // still in flight here; closing the endpoint makes it fail, and that
+      // failure has to be observed rather than surface in the host's process.
+      await upstream.close()
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50) })
+      expect(rejected).toEqual([])
+    } finally {
+      process.off('unhandledRejection', listener)
+    }
   })
 })
 
