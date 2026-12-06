@@ -292,20 +292,19 @@ describe('request fields', () => {
     expect(mapped(profile, { tools: [toolSchema()] })).not.toHaveProperty('tools')
   })
 
-  it("spells the Messages wire's sampling parameters in its own vocabulary", () => {
+  it('leaves sampling defaults to the model, and the caller on top of them', () => {
     const profile = routeFor('anthropic-messages', {
       models: [{ id: 'm', defaults: { temperature: 0.3, topP: 0.9, topK: 5 } }],
     })
-    // The library's Messages adapter carries none of these fields, so a route
-    // that declares them asks for them through the extra-body channel.
-    expect(mapped(profile, { temperature: 0.7, stop: ['END'] }).extra).toEqual({
+    // A declared default is the model's own fact, stated once in the library
+    // configuration and applied there; the request carries the caller's values
+    // and nothing else, so a caller's temperature still wins on the wire.
+    expect(mapped(profile, { temperature: 0.7, stop: ['END'] })).toMatchObject({
       temperature: 0.7,
-      top_p: 0.9,
-      top_k: 5,
-      stop_sequences: ['END'],
+      stop: ['END'],
     })
-    // A caller's value wins over the declared default; the rest still travels.
-    expect(mapped(profile).extra).toEqual({ temperature: 0.3, top_p: 0.9, top_k: 5 })
+    expect(mapped(profile, { temperature: 0.7 })).not.toHaveProperty('extra')
+    expect(mapped(profile)).not.toHaveProperty('temperature')
   })
 
   it('keeps a Messages turn that carries nothing, so the roles still alternate', () => {
