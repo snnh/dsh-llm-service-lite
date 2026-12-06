@@ -44,24 +44,12 @@ function capabilitiesOf(
   profile: ResolvedOwcProviderProfile,
   model: ResolvedOwcModel,
 ): Capabilities {
-  // A level reaches the endpoint only through a declared thinking style: the
-  // library spells `thinking` and `effort` per style and has nothing to spell
-  // them with otherwise, and 0.2.0 states that consequence as an error that
-  // refuses the whole route. A profile that declares levels without a style
-  // therefore still advertises them to the harness — the model info a user
-  // picks from is unchanged — while the library is told only what the wire can
-  // carry. `effort_only` consumes effort and not the thinking switch, and
-  // `fixed` thinking has no off state to declare.
-  const style = model.thinkingStyle
-  const thinking = style === undefined || style === 'effort_only'
-    ? []
-    : model.thinking.filter(mode => style !== 'fixed' || mode !== 'disabled')
   return {
     modalities: [...model.modalities],
     tools: model.tools,
-    effort: style === undefined ? [] : [...model.effort],
-    thinking,
-    ...style === undefined ? {} : { thinkingStyle: style },
+    effort: [...model.effort],
+    thinking: [...model.thinking],
+    ...model.thinkingStyle === undefined ? {} : { thinkingStyle: model.thinkingStyle },
     reasoningContent: model.replayReasoning,
     responsesEncryptedReplay: model.encryptedReplay,
     // A route that declared how it reads mid-conversation tool changes is the
@@ -84,11 +72,10 @@ function capabilitiesOf(
  * endpoint, and each model states its own capacities — so the family itself
  * declares nothing and nothing is inherited from it.
  *
- * It cannot be omitted: `@snnh/llm-api` 0.2.0 resolves a family for every
- * declared model, and a model entry that reaches no family is a `NO_MATCH`
- * error that refuses every request on the route. Binding each model to this one
- * keeps the library's vocabulary satisfied without giving it facts a profile
- * already states more precisely.
+ * Binding every model to it says which group the route is in, and keeps the
+ * library from reporting a model that resolves through its provider alone —
+ * a warning rather than an error since 0.3.1, but one a route that knows its own
+ * shape has no reason to produce.
  */
 export const LLM_API_FAMILY = 'default'
 
@@ -123,6 +110,11 @@ function modelConfigOf(profile: ResolvedOwcProviderProfile, model: ResolvedOwcMo
     contextWindow: model.contextWindow,
     maxOutput: model.maxTokens,
     defaults: {
+      // A profile's request defaults are what this model sends when the caller
+      // states none — the whole point of declaring them — so the library is told
+      // to apply them rather than to treat them as advisory. Its own default is
+      // to send only what the caller stated.
+      apply: true,
       ...model.defaults.temperature === undefined ? {} : { temperature: model.defaults.temperature },
       ...model.defaults.topP === undefined ? {} : { topP: model.defaults.topP },
       ...model.defaults.topK === undefined ? {} : { topK: model.defaults.topK },

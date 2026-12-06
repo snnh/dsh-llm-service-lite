@@ -4,7 +4,46 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
-## 0.3.2 — 2026-12-06
+## 0.3.3 — 2026-12-06
+
+Verified against DeepSeek Harness `0.2.3-alpha.3` with `@deepseek-ai/cordis`
+`4.2.0-alpha.2` (tests: 25 files / 353 cases). `@snnh/llm-api` moves to `0.3.1`,
+which answers the three points this plugin had to work around in `0.2.x`.
+
+### Changed
+
+- **Request defaults are declared, not assumed.** The library sends only what a
+  caller states unless a model asks it to apply the defaults it declares. Every
+  model this plugin builds now carries `defaults.apply: true`, which is what a
+  profile's `defaults` always meant here: the temperature, nucleus cutoff, top-k
+  or output cap a model sends when the caller names none, with the caller's own
+  value always winning. The Messages wire no longer needs its own extra-body
+  copy of those fields — the library spells them, defaults included.
+- **`ChatRequest` is a normal request again.** The library splits a mapped
+  message list from the raw-body escape hatch, so `chatRequestOf` states
+  `NormalizedChatRequest` and every consumer sees a required `messages` array.
+- **The route's family is declared, though it is optional.** A model that
+  resolves through its provider alone is a warning rather than the error it was
+  in `0.2.0`; the route states the one family it is anyway, so it describes its
+  own shape instead of relying on that fallback.
+
+### Fixed
+
+- **Failure classification reads codes, not prose.** `RATE_LIMITED`,
+  `QUOTA_EXHAUSTED` and `INVALID_TOOL_ARGUMENTS` are the library's own codes
+  now, so the translation no longer matches Chinese provider wording to tell a
+  throttled route from an exhausted balance or a truncated argument stream —
+  the three conditions a recovery policy treats differently.
+- **Capability declarations are stated as the profile states them.** Levels a
+  route declares without a thinking style are no longer withheld: the library
+  defers an unsupported declaration to the request that actually uses it, so
+  under-declaring would only turn a servable route into a rejected request.
+
+## 0.3.2 — 2026-12-06 (withdrawn)
+
+This release was published and then withdrawn; `0.3.3` supersedes it and is the
+first release on `@snnh/llm-api` 0.3.x. The notes below describe what it
+contained.
 
 `@snnh/llm-api` publishes to the registry now, and this release moves onto that
 publication: the wires this plugin reaches for are the registry's `0.2.0`

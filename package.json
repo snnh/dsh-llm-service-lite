@@ -1,6 +1,6 @@
 {
   "name": "@snnh/dsh-llm-service-lite",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Community plugin for DeepSeek Harness: a lighter LLM service with self-contained provider profiles and a declared model catalog, serving the chat-completions, Anthropic Messages, and OpenAI Responses wires through @snnh/llm-api on the harness LLM seam.",
   "keywords": [
     "deepseek-harness",
@@ -98,7 +98,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-util-values": "0.2.3-alpha.3",
     "@deepseek-ai/schemastery": "~3.20.0-alpha.2",
-    "@snnh/llm-api": "^0.2.0"
+    "@snnh/llm-api": "^0.3.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0-alpha.2",
@@ -120,7 +120,7 @@
     "@deepseek-ai/dsh-llm": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-settings": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-timeout": "0.2.3-alpha.3",
-    "@snnh/llm-api": "^0.2.0",
+    "@snnh/llm-api": "^0.3.1",
     "@types/node": "^24.0.0",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",

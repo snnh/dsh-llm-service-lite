@@ -24,7 +24,7 @@
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, ImageBlock, RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import type { ChatRequest, ContentPart, Message, Thinking, ToolDef } from '@snnh/llm-api'
+import type { ContentPart, Message, NormalizedChatRequest, Thinking, ToolDef } from '@snnh/llm-api'
 import { offloadedImageText } from './images.ts'
 import { combineReasoning, replayEntriesOf } from './replay.ts'
 import { reasoningLevelFor, reasoningLevelOf } from './models.ts'
@@ -342,40 +342,6 @@ function toolInputOf(argumentsJson: string): Record<string, unknown> {
 }
 
 /**
- * The sampling parameters the Messages wire has to be told about explicitly.
- *
- * `@snnh/llm-api` maps a request's sampling fields onto the two OpenAI wires,
- * while its Messages adapter carries none of them: a route that declares
- * sampling defaults, or a caller that states a temperature or a stop sequence,
- * would have every one of them dropped. They travel through the library's
- * extra-body channel instead, which is merged into the body last — the same
- * precedence this plugin's own Messages wire had, without a second request
- * builder beside the library's.
- *
- * @param profile - the route the request is sent on.
- * @param model - the route's declared facts for this model.
- * @param options - the assembled request.
- * @returns the extra body fields, or undefined when the route needs none.
- */
-function samplingExtraOf(
-  profile: ResolvedOwcProviderProfile,
-  model: ResolvedOwcModel,
-  options: GenerateOptions,
-): Record<string, unknown> | undefined {
-  if (profile.interfaceType !== 'anthropic-messages') return undefined
-  // A caller's own value always wins; the model's declared default is written
-  // only where the caller stated none.
-  const temperature = options.temperature ?? model.defaults.temperature
-  const extra: Record<string, unknown> = {
-    ...temperature === undefined ? {} : { temperature },
-    ...model.defaults.topP === undefined ? {} : { top_p: model.defaults.topP },
-    ...model.defaults.topK === undefined ? {} : { top_k: model.defaults.topK },
-    ...options.stop === undefined || options.stop.length === 0 ? {} : { stop_sequences: [...options.stop] },
-  }
-  return Object.keys(extra).length === 0 ? undefined : extra
-}
-
-/**
  * Assemble the library request for one call.
  *
  * @param options - the assembled request.
@@ -391,7 +357,7 @@ export function chatRequestOf(
   model: ResolvedOwcModel,
   versions: ReadonlyMap<string, RequestImageAttachment>,
   signal: AbortSignal,
-): ChatRequest {
+): NormalizedChatRequest {
   const { system, messages } = toMessages(options, profile, model, versions)
   const level = reasoningLevelOf(model, reasoningLevelFor(model, options.reasoningEffort))
   const tools: ToolDef[] | undefined = model.tools && options.tools !== undefined && options.tools.length > 0
@@ -403,7 +369,6 @@ export function chatRequestOf(
     }))
     : undefined
   const deferredTools = tools?.flatMap(tool => tool.deferLoading === true ? [tool.name] : [])
-  const extra = samplingExtraOf(profile, model, options)
   return {
     model: model.id,
     provider: profile.provider,
@@ -421,7 +386,6 @@ export function chatRequestOf(
     ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
     ...options.temperature === undefined ? {} : { temperature: options.temperature },
     ...options.stop === undefined || options.stop.length === 0 ? {} : { stop: [...options.stop] },
-    ...extra === undefined ? {} : { extra },
     signal,
   }
 }

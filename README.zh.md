@@ -101,12 +101,18 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 并新增可重试的 `INVALID_TOOL_ARGUMENTS` 失败码——工具调用的参数流最终不是合法 JSON 时，`src/failure.ts`
 现在报这个码；该库把同一情况称为请求被拒，而 harness 对它按终局处理。
 
-三条线来自 registry 上的 `@snnh/llm-api`（`^0.2.0`）。该版本会为每个已声明的模型解析家族，模型落不到任何
-家族时整条路由都拒发请求，因此每条路由声明它本身那一个家族，并让所有模型绑定上去（见 `src/runtime.ts`
-的 `LLM_API_FAMILY`）；家族本身不声明任何内容，线协议在 provider 上、各项能力在模型上。该版本还把
-"没有终态事件就结束"的流在三条线上统一报成 `error`，本插件据此报可重试的 `TRANSPORT`；同时它对
-Anthropic 的 `tool_use`/`tool_result` 严格配对——本插件构建的历史会给每个没等到结果的调用补上答复，
-所以被中断的回合仍然发得出合法请求。
+三条线来自 registry 上的 `@snnh/llm-api`（`^0.3.1`）。这一版有三件事值得在这里说明：
+
+- **家族用于归组模型，一条路由就是一个家族。** 每条路由声明它本身那一个家族，并让所有模型绑定上去
+  （见 `src/runtime.ts` 的 `LLM_API_FAMILY`）。自 0.3.1 起，仅靠 provider 解析的模型只会得到一条
+  warning；家族本身不声明任何内容——线协议在 provider 上，各项能力在模型上。
+- **请求默认值是显式开关。** 除非模型声明要让默认值补齐，库只发送调用方明确给出的值；这正是本插件
+  档案里 `defaults` 的含义：每个模型都写 `apply: true`，因此档案声明的 temperature 在调用方未指定时
+  仍会下发，而调用方自己的值始终优先。
+- **失败有名字，不用猜。** `RATE_LIMITED`、`QUOTA_EXHAUSTED`、`INVALID_TOOL_ARGUMENTS` 都是独立错误码：
+  被限流会重试、余额耗尽不会、被截断的工具参数按 harness 自己的词汇重试一次。流在没有终态事件时结束，
+  三条线统一报 `error`，本插件据此报可重试的 `TRANSPORT`；Anthropic 的 `tool_use`/`tool_result`
+  仍是严格配对——本插件构建的历史会给每个没等到结果的调用补上答复。
 
 有两条[已归档 dsh-lite](https://github.com/snnh/dsh-lite) fork 专属声明：运行时的 harness
 带它们就用，不带就跳过——一条是配置界面查询"某个模型 id 该声明什么"的模型默认值注册缝，另一条

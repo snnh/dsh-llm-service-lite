@@ -132,16 +132,26 @@ step hands every slot component two more pieces of the renderer's standard kit
 tool call whose streamed arguments never became JSON — the library calls that
 condition a rejected request, which the harness treats as terminal.
 
-The wires come from `@snnh/llm-api` on the registry (`^0.2.0`). That release
-resolves a family for every declared model and refuses a route whose model
-reaches none, so each route declares the one family it is and binds every model
-to it (`LLM_API_FAMILY` in `src/runtime.ts`); the family itself states nothing,
-because a profile states the wire on the provider and the capacities per model.
-That release also reports a stream truncated without a terminal event as
-`error` on all three wires, which this plugin turns into a retryable `TRANSPORT`
-failure, and pairs Anthropic `tool_use`/`tool_result` strictly — the history
-built here answers every call whose result never arrived, so an interrupted turn
-still sends a valid request.
+The wires come from `@snnh/llm-api` on the registry (`^0.3.1`). Three things
+that release states are worth knowing here:
+
+- **A family groups models, and a route is one.** Each route declares the single
+  family it is and binds its models to it (`LLM_API_FAMILY` in `src/runtime.ts`).
+  A model that resolves through its provider alone is only a warning since
+  0.3.1, and the family states nothing — the provider states the wire, and each
+  model states its capacities.
+- **Request defaults are opt-in.** The library sends only what a caller states
+  unless a model asks for its declared defaults to fill the gaps, which is what
+  a profile's `defaults` mean here: `apply: true` is written on every model, so
+  a declared temperature still travels when a caller names none, and a caller's
+  own value still wins.
+- **Failures are named, not guessed.** `RATE_LIMITED`, `QUOTA_EXHAUSTED` and
+  `INVALID_TOOL_ARGUMENTS` arrive as codes, so a throttled route is repeated, an
+  exhausted balance is not, and a truncated argument stream gets its one retry
+  in the harness's own vocabulary. A stream truncated without a terminal event
+  reports `error` on all three wires, which this plugin turns into a retryable
+  `TRANSPORT`, and Anthropic `tool_use`/`tool_result` pairing stays strict — the
+  history built here answers every call whose result never arrived.
 
 Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
 fork are used when the running harness carries them and skipped when it does

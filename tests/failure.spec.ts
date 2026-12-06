@@ -24,10 +24,16 @@ describe('status classification', () => {
   })
 
   it('splits a provider rate limit from an exhausted balance', () => {
-    expect(translated('QUOTA', 'rate limited', { status: 429 })).toMatchObject({
+    // The library names which of the two a 429 or a 403 is; the status alone
+    // cannot, and the harness holds one and repeats the other.
+    expect(translated('RATE_LIMITED', 'slow down', { status: 429 })).toMatchObject({
       code: 'RATE_LIMIT',
       failure: { status: 429 },
     })
+    expect(translated('QUOTA_EXHAUSTED', 'Insufficient balance', { status: 429 }).code).toBe('QUOTA')
+    expect(translated('QUOTA_EXHAUSTED', 'quota exhausted', { status: 403 }).code).toBe('QUOTA')
+    // The deprecated ambiguous code still reads by status and wording.
+    expect(translated('QUOTA', 'rate limited', { status: 429 }).code).toBe('RATE_LIMIT')
     expect(translated('QUOTA', 'Insufficient balance', { status: 429 }).code).toBe('QUOTA')
     expect(translated('QUOTA', 'payment required', { status: 402 }).code).toBe('QUOTA')
   })
@@ -65,10 +71,11 @@ describe('failures without a status', () => {
   })
 
   it('repeats a tool call whose arguments never became JSON', () => {
-    // The harness repeats this code by default; the library calls the same
-    // condition a rejected request, which would end the turn instead.
-    expect(translated('INVALID_REQUEST', '工具 shell 的参数不是合法 JSON').code).toBe('INVALID_TOOL_ARGUMENTS')
-    expect(translated('INVALID_REQUEST', '工具 shell 的参数不是合法 JSON（流可能被截断）').code)
+    // The harness repeats this code by default; the library names the condition
+    // with a code, and a truncated argument stream is the same condition.
+    expect(translated('INVALID_TOOL_ARGUMENTS', '工具 shell 的参数不是合法 JSON').code)
+      .toBe('INVALID_TOOL_ARGUMENTS')
+    expect(translated('INVALID_TOOL_ARGUMENTS', '工具 shell 的参数不是合法 JSON（流可能被截断）').code)
       .toBe('INVALID_TOOL_ARGUMENTS')
     // Any other rejected request stays terminal.
     expect(translated('INVALID_REQUEST', 'tools must be an array').code).toBe('INVALID_REQUEST')

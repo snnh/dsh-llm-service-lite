@@ -46,18 +46,6 @@ const PROVIDER_CONTEXT_OVERFLOW =
 const PROVIDER_QUOTA_EXHAUSTED = /credit balance is too low/iu
 
 /**
- * The library's wording for a tool call whose streamed arguments never became
- * valid JSON.
- *
- * All three wires raise it the same way, and the harness has a code of its own
- * for it — one its default retry policy repeats — because a truncated argument
- * stream is worth one more attempt rather than a failed turn. The library
- * reports it as a rejected request, which the harness treats as terminal, so it
- * is split back out here.
- */
-const TOOL_ARGUMENTS_UNPARSEABLE = /参数不是合法 JSON/iu
-
-/**
  * Classify one failure by the status, code, and message the library reported.
  * @param status - HTTP status the provider returned, when the failure carried one.
  * @param code - the library's own code.
@@ -65,12 +53,22 @@ const TOOL_ARGUMENTS_UNPARSEABLE = /参数不是合法 JSON/iu
  * @returns the harness code.
  */
 function codeOf(status: number | undefined, code: string, detail: string): BuiltinLlmFailureCode {
+  // A specific code is decisive where a status is not: an exhausted balance can
+  // arrive as 403 or as 429, and so can a throttled route, yet the harness
+  // repeats one, holds the other, and never treats a truncated argument stream
+  // as terminal. The library names which it is; the status alone cannot.
+  switch (code) {
+    case 'RATE_LIMITED': return 'RATE_LIMIT'
+    case 'QUOTA_EXHAUSTED': return 'QUOTA'
+    case 'INVALID_TOOL_ARGUMENTS': return 'INVALID_TOOL_ARGUMENTS'
+    default: break
+  }
   if (status === 401 || status === 403) return 'AUTH'
   if (isQuotaExceededError(detail) || PROVIDER_QUOTA_EXHAUSTED.test(detail) || status === 402) return 'QUOTA'
   if (isContextWindowExceededError(detail) || PROVIDER_CONTEXT_OVERFLOW.test(detail)) return 'CONTEXT_WINDOW_EXCEEDED'
   if (status === 408 || status === 502 || status === 504) return 'TRANSPORT'
-  // A provider rate limit is worth repeating; the library calls it `QUOTA`,
-  // which the recovery layer reads as terminal, so it is split back out here.
+  // A provider that answers 429 without saying why is throttling: the library's
+  // own `QUOTA` code is the deprecated ambiguous one, handled below.
   if (status === 429) return 'RATE_LIMIT'
   if (status === 529 || (status !== undefined && status >= 500)) return 'SERVER'
   if (status === 400 || status === 404 || status === 409 || status === 413 || status === 422) return 'INVALID_REQUEST'
@@ -78,7 +76,6 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
 
   // No status: the failure happened before a response existed, or arrived in
   // band. The library's own code is accurate for those it raises itself.
-  if (code === 'INVALID_REQUEST' && TOOL_ARGUMENTS_UNPARSEABLE.test(detail)) return 'INVALID_TOOL_ARGUMENTS'
   switch (code) {
     case 'ABORTED': return 'ABORTED'
     case 'MISSING_CREDENTIAL': return 'MISSING_CREDENTIAL'
