@@ -1,16 +1,13 @@
-# pnpm 12 refuses to run a git dependency's build scripts until that exact
-# dependency is allowed here, and it names the entry it wants (the resolved
-# tarball URL, commit hash included). `@snnh/llm-api` is pinned to one commit in
-# package.json, so this key is stable; a profile that installs this plugin
-# passes the same key in its own workspace file, and pnpm prints it if the key
-# ever has to change.
-allowBuilds:
-  '@snnh/llm-api@https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992': true
+# `@snnh/llm-api` is installed from the registry now, so it needs no build-script
+# allowance: the published tarball already carries `dist/`. Nothing here is a git
+# dependency, and a profile that installs this plugin needs no `allowBuilds` key
+# either.
 # pnpm 12 refuses a version younger than its freshness window; the harness alphas
 # this package now pins were published hours before this commit, so pnpm wrote the
 # exemptions it needed here. A later install may drop them, and they only ever
 # admit the exact versions named.
 minimumReleaseAgeExclude:
+  - '@snnh/llm-api@0.2.0'
   - '@deepseek-ai/cordis-plugin-group@1.2.0-alpha.2'
   - '@deepseek-ai/cordis-plugin-include@1.2.0-alpha.2'
   - '@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.2'

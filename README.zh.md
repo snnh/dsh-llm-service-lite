@@ -20,15 +20,9 @@ dsh plugin --profile web add github:snnh/dsh-llm-service-lite
 ```
 
 三条线协议不在本仓库实现，而来自
-[`@snnh/llm-api`](https://github.com/snnh/llm-api)，在 `dependencies` 里按 commit 固定。该包从
-git 安装，因此 pnpm 会先询问是否放行它的构建脚本——那份检出本来就带着 `dist/`，构建是可选的，
-但 pnpm 仍会停在问题处。要么把 pnpm 打印出的 `allowBuilds` 键加进
-`<profile>/pnpm-workspace.yaml`（本仓库自己的 `pnpm-workspace.yaml` 就带着同一个键），要么让安装
-跳过生命周期脚本：
-
-```sh
-dsh plugin --profile web add @snnh/dsh-llm-service-lite --ignore-scripts
-```
+[`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api)：它是本包的普通 registry 依赖，
+随包一起装上，自身不需要构建步骤。想用更新的线协议，升级那一个依赖即可——三条线是它的代码，
+本插件按版本范围取用，而不是内置一份副本。
 
 ### 挂载
 
@@ -107,6 +101,13 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 并新增可重试的 `INVALID_TOOL_ARGUMENTS` 失败码——工具调用的参数流最终不是合法 JSON 时，`src/failure.ts`
 现在报这个码；该库把同一情况称为请求被拒，而 harness 对它按终局处理。
 
+三条线来自 registry 上的 `@snnh/llm-api`（`^0.2.0`）。该版本会为每个已声明的模型解析家族，模型落不到任何
+家族时整条路由都拒发请求，因此每条路由声明它本身那一个家族，并让所有模型绑定上去（见 `src/runtime.ts`
+的 `LLM_API_FAMILY`）；家族本身不声明任何内容，线协议在 provider 上、各项能力在模型上。该版本还把
+"没有终态事件就结束"的流在三条线上统一报成 `error`，本插件据此报可重试的 `TRANSPORT`；同时它对
+Anthropic 的 `tool_use`/`tool_result` 严格配对——本插件构建的历史会给每个没等到结果的调用补上答复，
+所以被中断的回合仍然发得出合法请求。
+
 有两条[已归档 dsh-lite](https://github.com/snnh/dsh-lite) fork 专属声明：运行时的 harness
 带它们就用，不带就跳过——一条是配置界面查询"某个模型 id 该声明什么"的模型默认值注册缝，另一条
 是模型信息上的 `outputModalities` 字段。该字段对所有路由都声明纯文本：生成的图片不在本适配器
@@ -114,7 +115,7 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 
 ## 概述
 
-`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://github.com/snnh/llm-api) 实现的三条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages 与 OpenAI Responses API——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
+`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) 实现的三条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages 与 OpenAI Responses API——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
 
 ## 目录
 

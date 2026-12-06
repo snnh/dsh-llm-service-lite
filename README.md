@@ -22,17 +22,11 @@ dsh plugin --profile web add github:snnh/dsh-llm-service-lite
 ```
 
 The protocol wires are not implemented here: they come from
-[`@snnh/llm-api`](https://github.com/snnh/llm-api), pinned to a commit in
-`dependencies`. Because that package is installed from git, pnpm asks before
-building it — the checkout already ships its `dist/`, so the build is optional,
-but pnpm stops at the question all the same. Either add the `allowBuilds` key
-pnpm prints to `<profile>/pnpm-workspace.yaml` (this repository ships the same
-key in its own `pnpm-workspace.yaml`), or let the install skip lifecycle
-scripts:
-
-```sh
-dsh plugin --profile web add @snnh/dsh-llm-service-lite --ignore-scripts
-```
+[`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api), a regular
+registry dependency of this package, installed with it and needing no build step
+of its own. A deployment that wants a newer wire upgrades that one dependency —
+the wires are its code, and this plugin reaches them through a range rather than
+a copy.
 
 ### Mount
 
@@ -138,6 +132,17 @@ step hands every slot component two more pieces of the renderer's standard kit
 tool call whose streamed arguments never became JSON — the library calls that
 condition a rejected request, which the harness treats as terminal.
 
+The wires come from `@snnh/llm-api` on the registry (`^0.2.0`). That release
+resolves a family for every declared model and refuses a route whose model
+reaches none, so each route declares the one family it is and binds every model
+to it (`LLM_API_FAMILY` in `src/runtime.ts`); the family itself states nothing,
+because a profile states the wire on the provider and the capacities per model.
+That release also reports a stream truncated without a terminal event as
+`error` on all three wires, which this plugin turns into a retryable `TRANSPORT`
+failure, and pairs Anthropic `tool_use`/`tool_result` strictly — the history
+built here answers every call whose result never arrived, so an interrupted turn
+still sends a valid request.
+
 Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
 fork are used when the running harness carries them and skipped when it does
 not: the model-defaults registration seam a configuration surface asks for
@@ -148,7 +153,7 @@ is not something this adapter can carry (see
 
 ## Summary
 
-`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per configured provider profile, answered over the three wires [`@snnh/llm-api`](https://github.com/snnh/llm-api) implements — the OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and the OpenAI Responses API — so no provider SDK and no installed catalog sits in the request path. The library owns request bodies, authentication, retries, server-sent-event framing, error classification, and model listing; this plugin owns what the harness seam asks of an adapter and what a durable session needs around a call. A profile is self-contained — wire protocol, endpoint, credential reference, request-body extras, concurrency, image input, and the models served — so a gateway, a national API, and a corporate proxy reach one code path. The shape ports OpenWebCode's model-provider layer onto the harness seam: one document describes every provider, and the route set follows it live.
+`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per configured provider profile, answered over the three wires [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) implements — the OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and the OpenAI Responses API — so no provider SDK and no installed catalog sits in the request path. The library owns request bodies, authentication, retries, server-sent-event framing, error classification, and model listing; this plugin owns what the harness seam asks of an adapter and what a durable session needs around a call. A profile is self-contained — wire protocol, endpoint, credential reference, request-body extras, concurrency, image input, and the models served — so a gateway, a national API, and a corporate proxy reach one code path. The shape ports OpenWebCode's model-provider layer onto the harness seam: one document describes every provider, and the route set follows it live.
 
 ## Table of Contents
 

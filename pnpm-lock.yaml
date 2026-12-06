@@ -15,8 +15,8 @@ importers:
         specifier: ~3.20.0-alpha.2
         version: 3.20.0-alpha.2
       '@snnh/llm-api':
-        specifier: github:snnh/llm-api#5e72a350aa178a66a855dcdacf3ba2be42c36992
-        version: https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992(yaml@2.9.1)
+        specifier: ^0.2.0
+        version: 0.2.0(yaml@2.9.1)
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.2.0-alpha.2
@@ -431,9 +431,8 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@snnh/llm-api@https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992':
-    resolution: {gitHosted: true, integrity: sha512-4ZlEGgvC3V9rjYOP7WX9l/XosS2md0/DjTJm9vbRfZwebsnng0HBylFMM0XRpubyJN2zP1hSKuPha31pRK2FHg==, tarball: https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992}
-    version: 0.1.0
+  '@snnh/llm-api@0.2.0':
+    resolution: {integrity: sha512-zQ5BBv5hKizsC/s8NHxkW2XiYZA/TON0QZYBT+61HfyEQyKFqzlP+rAvVA+NbBEs7gyvYf81u33DVpKBQsc9nQ==}
     engines: {node: '>=24'}
     peerDependencies:
       yaml: ^2.9.1
@@ -1432,7 +1431,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@snnh/llm-api@https://codeload.github.com/snnh/llm-api/tar.gz/5e72a350aa178a66a855dcdacf3ba2be42c36992(yaml@2.9.1)':
+  '@snnh/llm-api@0.2.0(yaml@2.9.1)':
     dependencies:
       eventsource-parser: 4.1.3
       zod: 4.6.7

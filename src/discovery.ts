@@ -20,6 +20,7 @@ import { attributionHeaders, LlmError, type LlmDiscoveredModel } from '@deepseek
 import { createLLM } from '@snnh/llm-api'
 import { INTERFACE_TYPES, type ServedInterfaceType } from './config.ts'
 import { translateFailure } from './failure.ts'
+import { LLM_API_FAMILY } from './runtime.ts'
 
 /** The protocol a draft declares; the three this plugin serves. */
 export interface DiscoverEndpointModelsOptions {
@@ -86,7 +87,11 @@ export async function discoverEndpointModels(
         headers: { ...attributionHeaders(), ...options.headers },
         ...apiKey === undefined || apiKey.length === 0 ? {} : { apiKey },
       }],
-      models: [{ id: DRAFT_MODEL, provider: DRAFT_PROVIDER }],
+      // The library resolves a family for every declared model, and a model
+      // that reaches none refuses the listing; the draft binds the one family a
+      // route declares. See `LLM_API_FAMILY`.
+      families: [{ id: LLM_API_FAMILY }],
+      models: [{ id: DRAFT_MODEL, provider: DRAFT_PROVIDER, family: LLM_API_FAMILY }],
     })
   } catch (error) {
     throw translateFailure(error, DRAFT_PROVIDER)

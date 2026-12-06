@@ -65,6 +65,22 @@ function capabilitiesOf(
 }
 
 /**
+ * The one family every route declares, and every model of it binds to.
+ *
+ * A family groups models that share a wire, an endpoint, and a set of defaults.
+ * A route here already is that group — the provider states the wire and the
+ * endpoint, and each model states its own capacities — so the family itself
+ * declares nothing and nothing is inherited from it.
+ *
+ * It cannot be omitted: `@snnh/llm-api` 0.2.0 resolves a family for every
+ * declared model, and a model entry that reaches no family is a `NO_MATCH`
+ * error that refuses every request on the route. Binding each model to this one
+ * keeps the library's vocabulary satisfied without giving it facts a profile
+ * already states more precisely.
+ */
+export const LLM_API_FAMILY = 'default'
+
+/**
  * One model as the library declares it.
  *
  * The output cap the library sends when a caller states none is whatever the
@@ -89,6 +105,9 @@ function modelConfigOf(profile: ResolvedOwcProviderProfile, model: ResolvedOwcMo
   return {
     id: model.id,
     upstream: model.id,
+    // The route's single family; see `LLM_API_FAMILY`. A model that also names
+    // its provider stays unambiguous under it.
+    family: LLM_API_FAMILY,
     contextWindow: model.contextWindow,
     maxOutput: model.maxTokens,
     defaults: {
@@ -162,6 +181,8 @@ export function llmApiConfigOf(profile: ResolvedOwcProviderProfile, apiKey: stri
   return {
     version: 1,
     providers: [provider],
+    // The family every model of this route binds to; see `LLM_API_FAMILY`.
+    families: [{ id: LLM_API_FAMILY }],
     models: profile.models.map(model => modelConfigOf(profile, model)),
   }
 }

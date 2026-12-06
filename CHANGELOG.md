@@ -4,6 +4,52 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.3.2 — 2026-12-06
+
+`@snnh/llm-api` publishes to the registry now, and this release moves onto that
+publication: the wires this plugin reaches for are the registry's `0.2.0`
+rather than a commit pinned in `dependencies`, so a deployment upgrades one
+dependency instead of waiting for a plugin release. `0.2.0` also resolves a
+family for every declared model, which a route has to state.
+
+### Changed
+
+- **The wires come from the registry.** `@snnh/llm-api` is a normal
+  `dependencies` range (`^0.2.0`) instead of `github:snnh/llm-api#<commit>`. The
+  published tarball carries its own `dist/`, so installing this package needs no
+  build-script allowance: the `allowBuilds` entry and the `--ignore-scripts`
+  advice are gone from the README, and no git dependency remains in the
+  workspace file.
+- **Every route declares its family.** `@snnh/llm-api` 0.2.0 resolves a family
+  for each declared model, and a model entry that reaches none is a `NO_MATCH`
+  error that refuses every request on the route. Each route now declares the one
+  family it is — provider states the wire and the endpoint, models state their
+  own capacities — and binds every model to it, including the throwaway
+  configuration discovery builds. Nothing is inherited from the family; it
+  exists so the library's vocabulary is satisfied without restating facts a
+  profile already states more precisely.
+
+### Fixed
+
+- **A stream cut off mid-turn is retryable on every wire.** 0.2.0 reports a
+  chat-completions, Responses, or Messages stream that closes without a terminal
+  event the same way; this plugin already turns that reason into a retryable
+  `TRANSPORT` failure, so the recovery layer now repeats all three wires instead
+  of only the one that reported it before.
+- **A history cut off by an interrupted turn stays sendable.** 0.2.0 pairs
+  Anthropic `tool_use`/`tool_result` strictly and rejects an unanswered call.
+  The history this plugin builds already answers every call whose result never
+  arrived (`MISSING_RESULT_TEXT`) and drops results whose call is gone, so such
+  a session still sends a valid request — verified against the strict default
+  rather than by asking the library to relax it.
+
+### Added
+
+- **Discovered capacities.** Discovery candidates now carry the context window
+  and output cap the endpoint advertises (`context_length` and its spellings),
+  so a model adopted from a listing arrives with its real limits instead of the
+  route's defaults.
+
 ## 0.3.1 — 2026-11-29
 
 Verified against DeepSeek Harness `0.2.3-alpha.3` with `@deepseek-ai/cordis`

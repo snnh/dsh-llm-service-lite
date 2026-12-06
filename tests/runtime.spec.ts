@@ -9,9 +9,10 @@
  * still has to serve.
  */
 import { describe, expect, it } from 'vitest'
+import { createLLM } from '@snnh/llm-api'
 import type { LLMConfig } from '@snnh/llm-api'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
-import { LlmApiRuntime, llmApiConfigOf } from '../src/runtime.ts'
+import { LLM_API_FAMILY, LlmApiRuntime, llmApiConfigOf } from '../src/runtime.ts'
 
 /** One resolved route, with the overrides a case needs. */
 function profileOf(
@@ -103,6 +104,19 @@ describe('route facts', () => {
     // The library writes `x-api-key` itself from `apiKey`.
     expect(provider.headers?.['x-api-key']).toBeUndefined()
     expect(provider.apiKey).toBe('sk-ant')
+  })
+
+  it('binds every model to the one family a route declares', () => {
+    const config = llmApiConfigOf(profileOf({ models: [{ id: 'm' }, { id: 'n' }] }), 'sk-test')
+    expect(config.families).toEqual([{ id: LLM_API_FAMILY }])
+    for (const model of config.models ?? []) expect(model.family).toBe(LLM_API_FAMILY)
+    // The library resolves a family for every declared model, and a model that
+    // reaches none is a `NO_MATCH` error that refuses every request on the
+    // route. Reading the views back is what proves the binding lands: a route
+    // whose family went missing would report `error` here, not on a live call.
+    const views = createLLM(config).models()
+    expect(views.map(view => view.id)).toEqual(['m', 'n'])
+    for (const view of views) expect(view.state).toBe('ok')
   })
 })
 
