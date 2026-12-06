@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
+import type { NormalizedChatRequest } from '@snnh/llm-api'
 import { chatRequestOf, MISSING_RESULT_TEXT, toMessages, TRIMMED_TURN_TEXT } from '../src/request.ts'
 import { replayEnvelope, REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
@@ -43,13 +44,19 @@ const mapped = (
   overrides: Parameters<typeof request>[0] = {},
   versions: ReadonlyMap<string, RequestImageAttachment> = new Map(),
   id = 'm',
-): ReturnType<typeof chatRequestOf> => chatRequestOf(
-  request(overrides),
-  profile,
-  modelOf(profile, id),
-  versions,
-  new AbortController().signal,
-)
+): NormalizedChatRequest => {
+  const sent = chatRequestOf(
+    request(overrides),
+    profile,
+    modelOf(profile, id),
+    versions,
+    new AbortController().signal,
+  )
+  // `ChatRequest.messages` is optional in the library's type because a raw-body
+  // request may omit it; every request built here states one, and the specs
+  // read it by index.
+  return { ...sent, messages: sent.messages ?? [] }
+}
 
 describe('system prompt placement', () => {
   it('hoists the leading system turn into the request system slot', () => {
