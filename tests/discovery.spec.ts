@@ -104,10 +104,11 @@ describe('draft interrogation', () => {
       ],
     }))
     await expect(discoverEndpointModels(upstream.url)).resolves.toEqual([
-      // Capacities come from the spellings the library reads; a listing that
-      // states one it does not read still yields the model itself.
-      { id: 'alpha', name: 'Alpha', maxTokens: 1024 },
-      { id: 'beta', name: 'Beta', contextWindow: 4096 },
+      // Capacities come from the spellings the library reads — `context_length`
+      // among them since 0.2.0 — and a listing that states one it does not read
+      // still yields the model itself.
+      { id: 'alpha', name: 'Alpha', contextWindow: 8192, maxTokens: 1024 },
+      { id: 'beta', name: 'Beta', contextWindow: 4096, maxTokens: 512 },
     ])
     expect(upstream.requests[0]).toMatchObject({ method: 'GET', path: '/models' })
   })

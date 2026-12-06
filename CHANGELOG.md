@@ -20,6 +20,14 @@ family for every declared model, which a route has to state.
   build-script allowance: the `allowBuilds` entry and the `--ignore-scripts`
   advice are gone from the README, and no git dependency remains in the
   workspace file.
+- **A level the wire cannot carry is not declared.** `@snnh/llm-api` spells a
+  reasoning level through the route's `thinkingStyle` and has nothing to spell
+  it with otherwise; 0.2.0 states that consequence as a configuration error that
+  refuses the whole route. A profile that declares `effort` or `thinking` modes
+  without a style therefore keeps advertising those levels to the harness — the
+  selector a user picks from is unchanged — while the library is told only what
+  the wire can carry: `effort_only` consumes effort and not the thinking switch,
+  and `fixed` thinking has no `disabled` state to declare.
 - **Every route declares its family.** `@snnh/llm-api` 0.2.0 resolves a family
   for each declared model, and a model entry that reaches none is a `NO_MATCH`
   error that refuses every request on the route. Each route now declares the one

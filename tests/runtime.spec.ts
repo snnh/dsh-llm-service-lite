@@ -155,7 +155,13 @@ describe('capability spelling', () => {
     const config = llmApiConfigOf(profileOf({
       models: [{
         id: 'm',
-        capabilities: { modalities: ['text', 'image'], tools: false, effort: ['low', 'high'], thinking: ['enabled'] },
+        capabilities: {
+          modalities: ['text', 'image'],
+          tools: false,
+          effort: ['low', 'high'],
+          thinking: ['enabled'],
+          thinkingStyle: 'thinking',
+        },
       }],
     }), undefined)
     expect(modelEntryOf(config, 'm').capabilities).toMatchObject({
@@ -163,7 +169,29 @@ describe('capability spelling', () => {
       tools: false,
       effort: ['low', 'high'],
       thinking: ['enabled'],
+      thinkingStyle: 'thinking',
     })
+  })
+
+  it('withholds a level no thinking style could carry', () => {
+    const levels = { effort: ['low', 'high'], thinking: ['enabled', 'disabled'] }
+    const withoutStyle = llmApiConfigOf(profileOf({ models: [{ id: 'm', capabilities: levels }] }), undefined)
+    // The library spells a level through the route's thinking style and has
+    // nothing to spell it with otherwise; 0.2.0 reports a style-less level as an
+    // error that refuses the route. The harness still advertises the levels —
+    // `resolveModel` reads the profile — so nothing a user picks disappears.
+    expect(modelEntryOf(withoutStyle, 'm').capabilities).toMatchObject({ effort: [], thinking: [] })
+
+    // `effort_only` consumes effort and not the thinking switch; `fixed` has no
+    // off state, so a declared `disabled` never reaches the wire either.
+    const effortOnly = llmApiConfigOf(profileOf({
+      models: [{ id: 'm', capabilities: { ...levels, thinkingStyle: 'effort_only' } }],
+    }), undefined)
+    expect(modelEntryOf(effortOnly, 'm').capabilities).toMatchObject({ effort: ['low', 'high'], thinking: [] })
+    const fixed = llmApiConfigOf(profileOf({
+      models: [{ id: 'm', capabilities: { ...levels, thinkingStyle: 'fixed' } }],
+    }), undefined)
+    expect(modelEntryOf(fixed, 'm').capabilities).toMatchObject({ thinking: ['enabled'] })
   })
 
   it('asks for deferred tools only where the route reads mid-history changes', () => {

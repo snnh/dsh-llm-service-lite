@@ -18,6 +18,9 @@ import { LlmApiRuntime } from '../src/runtime.ts'
 import { REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
 import { assistant, image, request, requestImage, system, text, toolCall, toolResult, user } from './messages.ts'
 
+/** A request with one user turn: the library refuses an empty message list. */
+const oneShot = (): ReturnType<typeof request> => request({ messages: [user([text('hi')])] })
+
 /** One running mock provider. */
 interface Provider {
   url: string
@@ -399,7 +402,7 @@ describe('owc profiles adapter', () => {
     })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({
       code: 'RATE_LIMIT',
       failure: { status: 429, providerRetryAfterMs: 3000 },
     })
@@ -412,7 +415,7 @@ describe('owc profiles adapter', () => {
     })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'AUTH', failure: { status: 401 } })
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({ code: 'AUTH', failure: { status: 401 } })
   })
 
   it('reports a non-JSON gateway failure with its status', async () => {
@@ -422,7 +425,7 @@ describe('owc profiles adapter', () => {
     })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'TRANSPORT' })
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({ code: 'TRANSPORT' })
   })
 
   it('reports an oversized prompt as the code compaction reacts to', async () => {
@@ -432,7 +435,7 @@ describe('owc profiles adapter', () => {
     })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED' })
   })
 
   it('ends a stalled stream with a timeout instead of holding the turn open', async () => {
@@ -445,7 +448,7 @@ describe('owc profiles adapter', () => {
     })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url, { streamIdleTimeoutMs: 60 }))
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'TIMEOUT' })
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({ code: 'TIMEOUT' })
   })
 
   it('reports caller cancellation as an aborted request', async () => {
@@ -510,7 +513,7 @@ describe('owc profiles adapter', () => {
     // the undici case the watchdog and a detached cleanup must outlive.
     Reflect.set(adapter, 'request', () => stalled)
     const started = Date.now()
-    await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'TIMEOUT' })
+    await expect(collect(adapter.stream(oneShot()))).rejects.toMatchObject({ code: 'TIMEOUT' })
     expect(drained).toBe(true)
     expect(Date.now() - started).toBeLessThan(1_000)
   })
@@ -519,7 +522,7 @@ describe('owc profiles adapter', () => {
     const upstream = await provider((response, body) => { void body; textTurn(response, 'anonymous') })
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url), () => Promise.resolve(undefined))
-    const chunks = await collect(adapter.stream(request()))
+    const chunks = await collect(adapter.stream(oneShot()))
     expect(chunks).toContainEqual({ type: 'text-delta', index: 0, text: 'anonymous' })
     expect(upstream.headers[0]?.authorization).toBeUndefined()
   })

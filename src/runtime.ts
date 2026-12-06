@@ -44,12 +44,24 @@ function capabilitiesOf(
   profile: ResolvedOwcProviderProfile,
   model: ResolvedOwcModel,
 ): Capabilities {
+  // A level reaches the endpoint only through a declared thinking style: the
+  // library spells `thinking` and `effort` per style and has nothing to spell
+  // them with otherwise, and 0.2.0 states that consequence as an error that
+  // refuses the whole route. A profile that declares levels without a style
+  // therefore still advertises them to the harness — the model info a user
+  // picks from is unchanged — while the library is told only what the wire can
+  // carry. `effort_only` consumes effort and not the thinking switch, and
+  // `fixed` thinking has no off state to declare.
+  const style = model.thinkingStyle
+  const thinking = style === undefined || style === 'effort_only'
+    ? []
+    : model.thinking.filter(mode => style !== 'fixed' || mode !== 'disabled')
   return {
     modalities: [...model.modalities],
     tools: model.tools,
-    effort: [...model.effort],
-    thinking: [...model.thinking],
-    ...model.thinkingStyle === undefined ? {} : { thinkingStyle: model.thinkingStyle },
+    effort: style === undefined ? [] : [...model.effort],
+    thinking,
+    ...style === undefined ? {} : { thinkingStyle: style },
     reasoningContent: model.replayReasoning,
     responsesEncryptedReplay: model.encryptedReplay,
     // A route that declared how it reads mid-conversation tool changes is the
