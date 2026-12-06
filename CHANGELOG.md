@@ -41,9 +41,9 @@ which answers the three points this plugin had to work around in `0.2.x`.
 
 ## 0.3.2 — 2026-12-06 (withdrawn)
 
-This release was published and then withdrawn; `0.3.3` supersedes it and is the
-first release on `@snnh/llm-api` 0.3.x. The notes below describe what it
-contained.
+This release was published and then withdrawn a few minutes later. Its changes
+are part of `0.3.3`, which supersedes it and is the first release on
+`@snnh/llm-api` 0.3.x. The notes below stand as a record of what it contained.
 
 `@snnh/llm-api` publishes to the registry now, and this release moves onto that
 publication: the wires this plugin reaches for are the registry's `0.2.0`

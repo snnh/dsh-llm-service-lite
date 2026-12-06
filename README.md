@@ -6,6 +6,38 @@ English | [中文](README.zh.md)
 > an official DeepSeek package: DeepSeek neither publishes nor supports it, and
 > issues belong in this repository.
 
+## Summary
+
+`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per
+configured provider profile, answered over the three wires
+[`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) implements — the
+OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and
+the OpenAI Responses API — so no provider SDK and no installed catalog sits in
+the request path. The library owns request bodies, authentication, retries,
+server-sent-event framing, error classification, and model listing; this plugin
+owns what the harness seam asks of an adapter and what a durable session needs
+around a call. A profile is self-contained — wire protocol, endpoint, credential
+reference, request-body extras, concurrency, image input, and the models served
+— so a gateway, a national API, and a corporate proxy reach one code path. The
+shape ports OpenWebCode's model-provider layer onto the harness seam: one
+document describes every provider, and the route set follows it live.
+
+## Table of Contents
+
+- [Install](#install)
+- [Mount](#mount)
+- [Route names](#route-names)
+- [Compatibility](#compatibility)
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+- [Development](#development)
+
+-----
+
 ## Install
 
 A harness loads plugins from a profile's own installation, so this package is
@@ -28,7 +60,7 @@ of its own. A deployment that wants a newer wire upgrades that one dependency �
 the wires are its code, and this plugin reaches them through a range rather than
 a copy.
 
-### Mount
+## Mount
 
 The package declares itself a bundle (`dsh.bundle.patch`), so the install above
 also mounts its `llm-service-lite` row: one command installs and mounts, and no
@@ -95,7 +127,7 @@ its **whole `config`** — patch layers never deep-merge — so a second row
 silently discards what the first configured; it does not mount a second
 instance.
 
-### Route names
+## Route names
 
 Route names must be unique across the adapters mounted in one composition. On
 stock upstream profiles the shipped `llm-pi-ai` catalog already declares common
@@ -108,7 +140,9 @@ newly written profile that claims such a name is refused where it is written;
 renaming its route is the repair. The plugin also refuses, by name, the routes
 the first-party DeepSeek channel owns; see [Use this package](#use-this-package).
 
-### Compatibility
+## Compatibility
+
+### The harness baseline
 
 This package drives the public seam of `@deepseek-ai/dsh-llm` and the
 `@deepseek-ai/cordis` service layer, so it runs against a published harness
@@ -119,18 +153,23 @@ baseline is harness `0.2.3-alpha.3` with `@deepseek-ai/cordis` `4.2.0-alpha.2` �
 against it. It requires Node 24, which both the harness line and
 `@snnh/llm-api` require.
 
-The line brought breaking changes the package absorbs. The
-`internal/config` candidate hook now receives the fiber it validates as its
-first argument instead of binding it as `this`, so the write guard reads the
-fiber it is given. A fiber keeps the resolved document — the one carrying
-volatile references — on `effectiveConfig`, while `config` is the raw input
-retained for the next activation. And `assertUsableApiKey` moved out of
-`@deepseek-ai/dsh-llm`; the same diagnosis lives in `src/api-key.ts`. Its last
-step hands every slot component two more pieces of the renderer's standard kit
-(`useDocumentPortal`, `useDocumentViewport`) and adds the retryable
-`INVALID_TOOL_ARGUMENTS` failure code, which `src/failure.ts` now raises for a
-tool call whose streamed arguments never became JSON — the library calls that
-condition a rejected request, which the harness treats as terminal.
+The breaking changes that line brought are absorbed here rather than described
+twice: the `internal/config` candidate hook receives the fiber it validates as
+its first argument instead of binding it as `this`, a fiber keeps the resolved
+document on `effectiveConfig` while `config` stays the raw input, and the
+credential check the harness stopped exporting lives in `src/api-key.ts`. Each
+release that moves the baseline lists what it absorbed — see the
+[changelog](CHANGELOG.md).
+
+Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
+fork are used when the running harness carries them and skipped when it does
+not: the model-defaults registration seam a configuration surface asks for
+declared model ids, and the `outputModalities` field on a model's info. The
+`outputModalities` field states text for every route, because a generated image
+is not something this adapter can carry (see
+[Known Limitations](#known-limitations-and-deferred-work)).
+
+### The wire library
 
 The wires come from `@snnh/llm-api` on the registry (`^0.3.1`). Three things
 that release states are worth knowing here:
@@ -153,30 +192,6 @@ that release states are worth knowing here:
   `TRANSPORT`, and Anthropic `tool_use`/`tool_result` pairing stays strict — the
   history built here answers every call whose result never arrived.
 
-Two declarations of the archived [dsh-lite](https://github.com/snnh/dsh-lite)
-fork are used when the running harness carries them and skipped when it does
-not: the model-defaults registration seam a configuration surface asks for
-declared model ids, and the `outputModalities` field on a model's info. The
-`outputModalities` field states text for every route, because a generated image
-is not something this adapter can carry (see
-[Known Limitations](#known-limitations-and-deferred-work)).
-
-## Summary
-
-`@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per configured provider profile, answered over the three wires [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) implements — the OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and the OpenAI Responses API — so no provider SDK and no installed catalog sits in the request path. The library owns request bodies, authentication, retries, server-sent-event framing, error classification, and model listing; this plugin owns what the harness seam asks of an adapter and what a durable session needs around a call. A profile is self-contained — wire protocol, endpoint, credential reference, request-body extras, concurrency, image input, and the models served — so a gateway, a national API, and a corporate proxy reach one code path. The shape ports OpenWebCode's model-provider layer onto the harness seam: one document describes every provider, and the route set follows it live.
-
-## Table of Contents
-
-- [Install](#install)
-- [Use this package](#use-this-package)
-- [Understand the implementation](#understand-the-implementation)
-- [Further Exploration](#further-exploration)
-- [Model Experience](#model-experience)
-- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
-
------
-
 <a id="use-this-package"></a>
 ## Use this package
 
@@ -187,6 +202,28 @@ Mount this plugin when a deployment wants to describe its model providers itself
 This plugin adapts third-party endpoints and nothing else: every route it registers comes from a profile a deployment wrote, and the first-party DeepSeek channel keeps its own adapter. DeepSeek is that channel by default, so the route names it owns — `deepseek-official` and `deepseek-account`, registered by `@deepseek-ai/dsh-llm-deepseek-api-key` and `@deepseek-ai/dsh-llm-deepseek-account` — are refused here by name, with the owner in the diagnostic, rather than claimed and left to fail plugin loading. DeepSeek itself keeps those modules — this adapter is not a substitute for that channel. Any other route name is free: a deployment that reaches a DeepSeek-compatible endpoint through this adapter names its own route and declares that endpoint's own capabilities. Choose this adapter when the same composition serves several endpoints — a national model API, a self-hosted vLLM or SGLang gateway, and a proxy on the corporate network — and each must be described completely rather than derived from a catalog. Choose `dsh-llm-pi-ai` when a pi-ai catalog entry already supplies the protocols and model capabilities. Both adapters can be mounted together: a profile whose route name another adapter already owns is reported and skipped at mount, and a write that claims such a name is refused where it is written (see [Route names](#route-names)).
 
 ### Configure provider profiles
+
+The smallest profile that serves anything names an endpoint, its protocol, and
+the models a session may ask it for:
+
+```yaml
+- id: llm-service-lite
+  name: '@snnh/dsh-llm-service-lite'
+  config:
+    providers:
+      company-gateway:
+        interfaceType: openai-chat-completions
+        baseURL: https://gateway.example.com/v1
+        apiKeyEnv: GATEWAY_API_KEY
+        models:
+          - id: qwen3-32b
+```
+
+Everything else has a default, and every field is optional except the ones a
+protocol cannot invent. The example below exercises the whole vocabulary: four
+protocols and endpoints, a header-routed proxy, request-body extras, prompt
+caching, concurrency, and the capability declarations
+[below](#declare-what-a-model-can-do).
 
 ```yaml
 - id: llm-service-lite
@@ -298,7 +335,7 @@ Each entry of `models` describes one model the route serves:
 | `id` | required | Exact model id sent on the wire and named by `GenerateOptions.model` |
 | `name` | the id | Display name shown by selection surfaces |
 | `contextWindow` | route `defaultContextWindow` | Context capacity in tokens |
-| `maxTokens` | route `defaultMaxTokens` | Output capability the model declares; the Responses wire also uses it as the request cap |
+| `maxTokens` | route `defaultMaxTokens` | Output capability the model declares; on `openai-responses` it is also the default request cap |
 | `capabilities` | none | Endpoint capabilities declared under [Declare what a model can do](#declare-what-a-model-can-do) |
 | `imagePixelBudget` | source dimensions | Pixel budget (`width × height`) each request image is projected into, or `low` for the published low-detail grid |
 | `imageMaxBytes` | adapter default (2 MiB) | Encoded-byte target for one request image; the encoder keeps the smallest ladder step when no step fits |
@@ -322,7 +359,7 @@ A model entry's `capabilities` are declarations about the endpoint, never guesse
 
 **Family defaults.** A hand-written profile states what its author knows and leaves the rest to the model's family: `src/model-defaults.ts` is a reviewed table of what the mainstream families document — the image input a vision model takes, the effort ladder and the level its own platform applies by default, the switch spelling, and whether prior reasoning must travel back. The table only fills what the profile left open, so a profile field always wins; a family that shows no entry for a model leaves the adapter's own conservative answer in place; and nothing in it defaults a sampling parameter, because vendors disagree about the reachable ranges and the endpoint's own default beats an invented one. Each entry records the vendor documentation it came from, and only the model owner's own platform is ever a source: what a reseller or gateway requires of the same model id is not.
 
-A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the wires treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then `defaults.maxTokens`, then the family's documented cap; `openai-responses` also always sends `max_output_tokens`, from the caller's value, then `defaults.maxTokens`, then the model's `maxTokens`.
+A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the wires treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then `defaults.maxTokens`, then the family's documented cap; `openai-responses` also always sends `max_output_tokens`, because this adapter declares the model's capacity as that route's default cap — the caller's value first, then `defaults.maxTokens`.
 
 An image request needs the attachment provider mounted (`attachments`); a deployment serving text-only routes never mounts one, and a route that declares `image` without it fails the request before the endpoint sees a partial call.
 
@@ -336,7 +373,44 @@ The plugin answers "which models can this endpoint serve?" for a route a configu
 
 ### Failures and recovery
 
-Failures carry stable codes: a named credential that resolves to nothing fails with `MISSING_CREDENTIAL`, a rejected request with `INVALID_REQUEST`, an exhausted quota with `QUOTA` rather than a rate limit, and a request that exceeds the model context with `CONTEXT_WINDOW_EXCEEDED`, which is what lets the agent compact instead of retrying. A stream that ends without a terminal event fails with `TRANSPORT` rather than looking like a finished turn, and a completion that carries no content fails with `EMPTY_RESPONSE`. A provider-requested delay is read from `Retry-After` and handed to the retry layer.
+Every failure carries a stable harness code, and conditions a provider reports
+with the same HTTP status stay apart — which is what lets a recovery policy act
+on the meaning instead of on the status:
+
+- **`RATE_LIMIT`** — the route was throttled. The delay the provider asked for
+  travels with the failure, so repeating it later is what it asks for.
+- **`QUOTA`** — the account's balance is exhausted; repeating does not fix it.
+- **`INVALID_TOOL_ARGUMENTS`** — a tool call's streamed arguments never became
+  valid JSON. A fresh sample is worth one more attempt, so this is not a failed
+  turn.
+- **`CONTEXT_WINDOW_EXCEEDED`** — the request is longer than the model's window,
+  which is the code the agent compacts on instead of retrying.
+- **`AUTH`**, **`MISSING_CREDENTIAL`** — the credential was rejected, or a named
+  reference resolved to nothing. Terminal until the credential changes, and a
+  missing one never leaves unauthenticated.
+- **`TRANSPORT`**, **`SERVER`**, **`TIMEOUT`**, **`MALFORMED_RESPONSE`**,
+  **`EMPTY_RESPONSE`** — the call did not complete, the endpoint failed, the
+  stream stayed silent past `streamIdleTimeoutMs`, the answer could not be read,
+  or it carried no content at all. A stream that ends without a terminal event is
+  `TRANSPORT` rather than a finished turn.
+- **`INVALID_REQUEST`**, **`INVALID_CONFIG`**, **`UNKNOWN_MODEL`**,
+  **`UNSUPPORTED_CONTENT`**, **`UNSUPPORTED_OPTION`** — the request, the route, the
+  model, or the content is something this endpoint cannot answer; terminal until
+  one of them changes.
+- **`IMAGE_OFFLOAD_REQUIRED`** — the request carries more image payload than the
+  route allows; the message names how many oldest occurrences to offload.
+- **`ABORTED`** — the caller cancelled the call.
+
+A route's `retryPolicy` decides what is repeated: the default one (`normal`,
+five retries) repeats `RATE_LIMIT`, `TRANSPORT`, `SERVER`, `TIMEOUT`,
+`EMPTY_RESPONSE`, and `INVALID_TOOL_ARGUMENTS`, and a profile may name its own
+list. None of them re-derives the request here — the repetition happens at the
+durable step boundary — so a retry always asks the endpoint afresh.
+
+Discovery has a code of its own: `DISCOVERY_FAILED` for a listing that cannot be
+read, while a refusal the endpoint actually gave keeps the code it earned
+(`AUTH`, `RATE_LIMIT`, `SERVER`). The harness's own catalogue of codes is the
+complete list; this adapter raises only the ones above.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -353,6 +427,8 @@ Three rules shape the package. A profile is the whole truth: nothing is inferred
 | `src/client/*` | Browser half: the provider-configuration page on the Plugins screen (`plugins.row.config`), its draft controller, validation, and the client bundle entry |
 | `src/config.ts` | Configuration schema and the profile vocabulary |
 | `src/profiles.ts` | Validation and materialization of profiles into route facts |
+| `src/model-defaults.ts` | The reviewed family table: what each mainstream model family documents |
+| `src/official-catalog.ts` | Official provider files converted into this adapter's vocabulary |
 | `src/models.ts` | Projection of model facts onto the seam's model vocabulary |
 | `src/adapter.ts` | The adapter: per-route snapshot, admission, idle watchdog, dispatch |
 | `src/runtime.ts` | One `@snnh/llm-api` instance per route, built from the resolved profile |
@@ -427,7 +503,7 @@ The conversation exactly as the harness assembled it: the system prompt as a lea
 
 #### Token effect
 
-The request carries no adapter-authored system-prompt text; the only text this adapter contributes is deterministic — the placeholder for a tool result that never landed, the placeholder an offloaded image occurrence stands in for, and the `[context trimmed]` marker for a Messages assistant turn that cannot otherwise be carried. `max_tokens` is present on a chat-completions request only when the caller configured one, so an endpoint that defaults its own ceiling keeps it; the Messages protocol requires an output cap, so it always sends one — from the request, the profile's `defaults`, or the family's documented cap.
+The request carries no adapter-authored system-prompt text; the only text this adapter contributes is deterministic — the placeholder for a tool result that never landed, the placeholder an offloaded image occurrence stands in for, and the `[context trimmed]` marker for a Messages assistant turn that cannot otherwise be carried. `max_tokens` travels on a chat-completions request only when the caller stated one or the profile declared `defaults.maxTokens`, so an endpoint that defaults its own ceiling keeps it; the Messages protocol requires an output cap and takes the request's value, then the profile's `defaults`, then the family's documented cap; the Responses wire always sends `max_output_tokens`, because the route declares the model's capacity as that default.
 
 #### KV Cache effect
 
@@ -447,9 +523,8 @@ Usage is reported when the endpoint sends it, with cached prompt tokens separate
 
 Replayed reasoning is byte-identical to what the provider returned — text, signature, and redacted blocks — so a route that echoes reasoning back keeps its cache prefix stable; a route that does not declare reasoning replay sends none at all rather than a paraphrase.
 
-## Known Limitations and Deferred Work
-
 <a id="known-limitations-and-deferred-work"></a>
+## Known Limitations and Deferred Work
 
 - **Three protocols, three wires.** The library carries each protocol's own features; two of them never reach the session. The Responses API's server-side tool activity (`server_tool`, `web_search_call`) has no harness block, so it is ignored rather than invented, and no `store` field is sent, so a deployment keeps provider-side state out of the request path.
 - **Generated images are not carried.** A model that answers with pictures is outside what the library's event stream models, so `capabilities.imageOutput` is gone: every route states text output, and a session that needs generated images reaches a route whose adapter declares them. Input images, their projection, and visual-token pricing are unaffected.

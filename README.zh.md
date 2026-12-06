@@ -5,6 +5,27 @@
 > **社区插件。** 由 [snnh](https://github.com/snnh) 维护。它不是 DeepSeek 官方包：
 > DeepSeek 既不发布也不支持它，问题请提到本仓库。
 
+## 概述
+
+`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) 实现的三条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages 与 OpenAI Responses API——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
+
+## 目录
+
+- [安装](#install)
+- [挂载](#mount)
+- [路由名](#route-names)
+- [兼容性](#compatibility)
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+- [开发](#development)
+
+-----
+
+<a id="install"></a>
 ## 安装
 
 harness 从每个 profile 自己的安装目录加载插件，所以本包装进 profile，而不是装进 harness 本体：
@@ -24,7 +45,7 @@ dsh plugin --profile web add github:snnh/dsh-llm-service-lite
 随包一起装上，自身不需要构建步骤。想用更新的线协议，升级那一个依赖即可——三条线是它的代码，
 本插件按版本范围取用，而不是内置一份副本。
 
-### 挂载
+## 挂载
 
 <a id="mount"></a>
 
@@ -74,7 +95,7 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 先前那行及其**整个 `config`**——patch 层从不深合并——因此第二行会静默丢掉第一行配置过的东西，
 而不会挂载第二个实例。
 
-### 路由名
+## 路由名
 
 <a id="route-names"></a>
 
@@ -85,7 +106,10 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 照常注册。写入时若有新增档案占用已被别的适配器声明的路由名，会在写入处被拒绝；改掉路由名就是
 修复方式。插件也会按名拒绝第一方 DeepSeek 通道所拥有的路由；见[使用本包](#use-this-package)。
 
-### 兼容性
+<a id="compatibility"></a>
+## 兼容性
+
+### harness 基线
 
 本包走 `@deepseek-ai/dsh-llm` 的公开缝与 `@deepseek-ai/cordis` 的服务层，因此它面向**已发布的
 harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，而加载它的 profile 本就持有运行时
@@ -93,13 +117,17 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 `devDependencies` 与 `peerDependencies` 都指向这条线，测试套件也在它之上运行。它要求 Node 24，
 这条 harness 线与 `@snnh/llm-api` 都如此要求。
 
-这条线带来的破坏性变更，本包已经吸收：`internal/config` 候选钩子现在把被校验的 fiber 作为
-第一个参数传入，而不是绑成 `this`，因此写入守卫读它收到的那个 fiber；fiber 把**解析后的文档**
-（也就是带 volatile 引用的那份）放在 `effectiveConfig` 上，`config` 只保留原始入参；
-`assertUsableApiKey` 已从 `@deepseek-ai/dsh-llm` 移除，同样的诊断现在位于 `src/api-key.ts`；
-最近一次小版本还给每个插槽组件多送了两件渲染器标准套件（`useDocumentPortal`、`useDocumentViewport`），
-并新增可重试的 `INVALID_TOOL_ARGUMENTS` 失败码——工具调用的参数流最终不是合法 JSON 时，`src/failure.ts`
-现在报这个码；该库把同一情况称为请求被拒，而 harness 对它按终局处理。
+这条线带来的破坏性变更已经吸收在代码里，不再在文档里复述一遍：`internal/config` 候选钩子把被校验
+的 fiber 作为第一个参数传入，而不是绑成 `this`；fiber 把解析后的文档放在 `effectiveConfig` 上，
+`config` 只保留原始入参；harness 不再导出的凭据检查落在 `src/api-key.ts`。每次跟进基线版本，
+[变更日志](CHANGELOG.md) 会列出该版吸收了什么。
+
+有两条[已归档 dsh-lite](https://github.com/snnh/dsh-lite) fork 专属声明：运行时的 harness
+带它们就用，不带就跳过——一条是配置界面查询"某个模型 id 该声明什么"的模型默认值注册缝，另一条
+是模型信息上的 `outputModalities` 字段。该字段对所有路由都声明纯文本：生成的图片不在本适配器
+能承载的范围内（见[已知限制](#known-limitations-and-deferred-work)）。
+
+### 线协议库
 
 三条线来自 registry 上的 `@snnh/llm-api`（`^0.3.1`）。这一版有三件事值得在这里说明：
 
@@ -114,27 +142,6 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
   三条线统一报 `error`，本插件据此报可重试的 `TRANSPORT`；Anthropic 的 `tool_use`/`tool_result`
   仍是严格配对——本插件构建的历史会给每个没等到结果的调用补上答复。
 
-有两条[已归档 dsh-lite](https://github.com/snnh/dsh-lite) fork 专属声明：运行时的 harness
-带它们就用，不带就跳过——一条是配置界面查询"某个模型 id 该声明什么"的模型默认值注册缝，另一条
-是模型信息上的 `outputModalities` 字段。该字段对所有路由都声明纯文本：生成的图片不在本适配器
-能承载的范围内（见[已知限制](#known-limitations-and-deferred-work)）。
-
-## 概述
-
-`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) 实现的三条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages 与 OpenAI Responses API——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
-
-## 目录
-
-- [安装](#install)
-- [使用本包](#use-this-package)
-- [理解实现](#understand-the-implementation)
-- [延伸阅读](#further-exploration)
-- [模型体验](#model-experience)
-- [已知限制与后续工作](#known-limitations-and-deferred-work)
-- [开发备注](#dev-note)
-
------
-
 <a id="use-this-package"></a>
 ## 使用本包
 
@@ -147,6 +154,25 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 ### 配置服务商档案
 
 <a id="configure-provider-profiles"></a>
+
+最小的可用档案只需点名端点、协议，以及会话可以请求的模型：
+
+```yaml
+- id: llm-service-lite
+  name: '@snnh/dsh-llm-service-lite'
+  config:
+    providers:
+      company-gateway:
+        interfaceType: openai-chat-completions
+        baseURL: https://gateway.example.com/v1
+        apiKeyEnv: GATEWAY_API_KEY
+        models:
+          - id: qwen3-32b
+```
+
+其余都有默认值，除了协议本身无法臆造的字段之外全部可选。下面的例子把整套词汇过一遍：四条协议与端点、
+一个按请求头路由的代理、请求体附加字段、提示词缓存、并发度，以及[下文](#declare-what-a-model-can-do)
+的能力声明。
 
 ```yaml
 - id: llm-service-lite
@@ -284,7 +310,7 @@ providers:
 
 **家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。
 
-模型条目的 `defaults` 声明该端点在调用方未给值时所希望的请求参数：`temperature`、`topP`、`topK` 与 `maxTokens`。每个值只在调用方自己没写时才会写出，因此默认值永远不会覆盖显式选择；`topK` 在 `openai-responses` 上被拒绝，因为那条协议没有 top-k 字段；`defaults.maxTokens` 是未声明输出上限的调用方拿到的值。模型自己的 `maxTokens` 是能力而不是请求默认，三条线协议对输出上限的处理各不相同：`chat-completions` 仅在调用方（或声明的 `defaults.maxTokens`）给出上限时才发送 `max_tokens`，因此自己设有默认上限的端点会保留它；`anthropic-messages` 强制每个请求都带该字段，取值顺序是调用方的值 → `defaults.maxTokens` → 家族文档化的上限；`openai-responses` 同样总是发送 `max_output_tokens`，取值顺序是调用方的值 → `defaults.maxTokens` → 模型自己的 `maxTokens`。
+模型条目的 `defaults` 声明该端点在调用方未给值时所希望的请求参数：`temperature`、`topP`、`topK` 与 `maxTokens`。每个值只在调用方自己没写时才会写出，因此默认值永远不会覆盖显式选择；`topK` 在 `openai-responses` 上被拒绝，因为那条协议没有 top-k 字段；`defaults.maxTokens` 是未声明输出上限的调用方拿到的值。模型自己的 `maxTokens` 是能力而不是请求默认，三条线协议对输出上限的处理各不相同：`chat-completions` 仅在调用方（或声明的 `defaults.maxTokens`）给出上限时才发送 `max_tokens`，因此自己设有默认上限的端点会保留它；`anthropic-messages` 强制每个请求都带该字段，取值顺序是调用方的值 → `defaults.maxTokens` → 家族文档化的上限；`openai-responses` 同样总是发送 `max_output_tokens`：本适配器把模型的能力值声明为该路由的默认上限，取值顺序是调用方的值 → `defaults.maxTokens`。
 
 图片请求需要挂载附件提供方（`attachments`）；只服务纯文本路由的部署从不挂载它，而声明了 `image` 却没有附件提供方的路由，会在端点看到任何部分调用之前就让请求失败。
 
@@ -298,7 +324,31 @@ providers:
 
 ### 失败与恢复
 
-失败携带稳定错误码：点名的凭据解析不到时是 `MISSING_CREDENTIAL`，请求被拒是 `INVALID_REQUEST`，配额耗尽归为 `QUOTA` 而不是限流，超出模型上下文是 `CONTEXT_WINDOW_EXCEEDED`——正是它让 agent 去压缩而不是重试。没有终止事件就结束的流报 `TRANSPORT`，而不会看起来像一次完成的回合；没有任何内容的补全报 `EMPTY_RESPONSE`。服务商要求的等待时长从 `Retry-After` 读出并交给重试层。
+每个失败都带一个稳定的 harness 错误码；同一个 HTTP 状态可能对应几种完全不同的情况，这里把它们分清楚，
+恢复策略才能按语义（而不是按状态码）行动：
+
+- **`RATE_LIMIT`** —— 路由被限流。端点要求的等待时间随失败一起带出，稍后再试正是它要的。
+- **`QUOTA`** —— 账户余额耗尽，重试解决不了。
+- **`INVALID_TOOL_ARGUMENTS`** —— 工具调用的参数流没能成为合法 JSON。重新采样一次是有价值的，
+  所以这不算作废的回合。
+- **`CONTEXT_WINDOW_EXCEEDED`** —— 请求超出了模型窗口，这正是 agent 触发压缩而不是重试的那个码。
+- **`AUTH`**、**`MISSING_CREDENTIAL`** —— 凭据被拒绝，或被点名的引用解析不到任何值；在凭据改变
+  之前都是终局。凭据缺失时请求绝不会在未认证的情况下发出。
+- **`TRANSPORT`**、**`SERVER`**、**`TIMEOUT`**、**`MALFORMED_RESPONSE`**、**`EMPTY_RESPONSE`**
+  —— 调用没有完成、端点自身失败、流静默超过 `streamIdleTimeoutMs`、应答读不出来，或应答里没有任何
+  内容。没有终态事件就结束的流报 `TRANSPORT`，而不会被当成一个正常结束的回合。
+- **`INVALID_REQUEST`**、**`INVALID_CONFIG`**、**`UNKNOWN_MODEL`**、**`UNSUPPORTED_CONTENT`**、
+  **`UNSUPPORTED_OPTION`** —— 请求、路由、模型或内容是这个端点答不了的；改动其中之一之前都是终局。
+- **`IMAGE_OFFLOAD_REQUIRED`** —— 请求携带的图片负载超出路由允许的上限，错误信息会说明该卸载多少个
+  最早的图片出现。
+- **`ABORTED`** —— 调用方取消了这次调用。
+
+一条路由的 `retryPolicy` 决定哪些码会被重发：默认策略（`normal`，重试 5 次）重发
+`RATE_LIMIT`、`TRANSPORT`、`SERVER`、`TIMEOUT`、`EMPTY_RESPONSE` 与 `INVALID_TOOL_ARGUMENTS`，
+档案也可以给出自己的清单。重发不在这里重新推导请求——它发生在持久步骤边界——因此重试总是重新向端点发问。
+
+发现模型有自己的码：列表读不出来是 `DISCOVERY_FAILED`；而端点真给出了拒绝时，保留它应得的那一个
+（`AUTH`、`RATE_LIMIT`、`SERVER`）。完整码表在 harness 自己的定义里，本适配器只会上面的这些。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -314,6 +364,8 @@ providers:
 | `src/index.ts` | 插件：档案解析、路由注册、配置目录、模型发现 |
 | `src/config.ts` | 配置 schema 与档案词汇表 |
 | `src/profiles.ts` | 校验档案并物化为路由事实 |
+| `src/model-defaults.ts` | 已核对的家族表：各主流模型家族文档化了什么 |
+| `src/official-catalog.ts` | 把官方服务商文件转换成本适配器的词汇 |
 | `src/models.ts` | 把模型事实投影到服务缝的模型词汇 |
 | `src/adapter.ts` | 适配器：按路由快照、准入、空闲看门狗、派发 |
 | `src/runtime.ts` | 每条路由一个 `@snnh/llm-api` 实例，由解析后的档案构建 |
@@ -360,7 +412,7 @@ harness 组装出的对话原样：系统提示词作为开头的 system 消息�
 
 #### token 影响
 
-请求不携带适配器撰写的系统提示词文本；本适配器贡献的文本都是确定性的——为始终没有落地的工具结果补的占位文本、被卸载的图片出现次数所占的占位文本，以及 Messages 线里无法以其他方式承载的助手回合所用的 `[context trimmed]` 标记。chat-completions 请求里的 `max_tokens` 仅在调用方配置过时才出现，因此自己设有默认上限的端点会保留它；Messages 协议强制要求输出上限，因此总是发送：取自请求、档案的 `defaults`，或家族文档化的上限。
+请求不携带适配器撰写的系统提示词文本；本适配器贡献的文本都是确定性的——为始终没有落地的工具结果补的占位文本、被卸载的图片出现次数所占的占位文本，以及 Messages 线里无法以其他方式承载的助手回合所用的 `[context trimmed]` 标记。chat-completions 请求里的 `max_tokens` 仅在调用方给出、或档案声明了 `defaults.maxTokens` 时才出现，因此自己设有默认上限的端点会保留它；Messages 协议强制要求输出上限，取值顺序是请求 → 档案的 `defaults` → 家族文档化的上限；Responses 线总是发送 `max_output_tokens`，因为该路由把模型的能力值声明为默认上限。
 
 #### KV 缓存影响
 
@@ -380,9 +432,8 @@ harness 组装出的对话原样：系统提示词作为开头的 system 消息�
 
 回带的思考与服务商返回的字节一致——文本、签名与 redacted 块——因此会回显思考的路由保持其缓存前缀稳定；未声明思考回放的路由完全不发思考，而不是发一段转述。
 
-## 已知限制与后续工作
-
 <a id="known-limitations-and-deferred-work"></a>
+## 已知限制与后续工作
 
 - **三条协议，三条线。** 各协议的特性由该库承载，其中两类永远到不了会话：Responses API 的服务端工具活动（`server_tool`、`web_search_call`）在 harness 里没有对应块，因此被忽略而不是被臆造；也不发送 `store` 字段，因此想要服务端状态的部署应把它排除在请求路径之外。
 - **生成的图片不被承载。** 用图片作答的模型不在该库事件模型的范围内，因此 `capabilities.imageOutput` 已移除：所有路由都声明纯文本输出，需要生成图片的会话应走声明了该能力的适配器路由。输入图片、其投影与视觉 token 计价不受影响。
