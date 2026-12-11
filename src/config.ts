@@ -66,9 +66,15 @@ export type ServedInterfaceType = InterfaceType
 
 /**
  * Reasoning-effort levels a model may offer, ordered least to most expensive.
- * The level id is also its wire spelling for `openai-chat-completions`: OWC
- * sends exactly the level the user picked, so a gateway with its own
- * vocabulary declares that vocabulary as its levels.
+ *
+ * The list is closed. A level id is also its wire spelling for
+ * `openai-chat-completions`, and the harness's selector offers exactly what a
+ * model declares, so a profile names the subset its endpoint accepts — in the
+ * order that endpoint escalates — from these seven and no more: a spelling
+ * outside the list is refused where the profile is written, not resolved to
+ * nothing at request time. A gateway whose vocabulary differs states that wire
+ * field through `extraBody`; a level worth publishing for every route is added
+ * here, where the type system then asks the browser mirror and the copy for it.
  *
  * A Gemini model declares the five levels its `thinkingLevel` accepts —
  * `minimal` through `xhigh` — and nothing wider: the endpoint refuses a level

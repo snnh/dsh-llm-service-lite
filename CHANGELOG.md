@@ -93,6 +93,14 @@ metadata that wire needs.
 
 ### Changed
 
+- **The `effort` vocabulary is documented as what it is: closed.** The profile
+  schema has always refused a level outside `minimal`…`ultra`, while the comment
+  and both READMEs said a gateway "declares its own vocabulary" — which a
+  hand-written document cannot do. They now say that a profile chooses the
+  subset its endpoint escalates through, that a spelling outside the list is
+  refused where the profile is written, and that a differing vocabulary is
+  configured through `extraBody` until the level is worth publishing for every
+  route.
 - **`systemPromptUpdate` and `toolUpdate` are refused by protocol, not by
   exception.** Both are carried as mid-history `system` parts, which only the
   Messages transport has; the refusal message now says so instead of naming the
