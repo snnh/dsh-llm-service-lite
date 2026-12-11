@@ -216,6 +216,28 @@ describe('owc profiles adapter', () => {
     expect(String(upstream.headers[0]?.['user-agent'])).toContain('deepseek-harness')
   })
 
+  it('reads a null usage report as no report yet, not as a broken one', async () => {
+    // Gateways such as mify put `"usage": null` on every content chunk and the
+    // real counts on the terminal one. Reading the null as a malformed report
+    // would fail a turn whose response was a clean 200.
+    const upstream = await provider((response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      frame(response, { choices: [{ finish_reason: null, delta: { content: 'hi' } }], usage: null })
+      frame(response, { choices: [{ finish_reason: 'stop', delta: {} }], usage: { prompt_tokens: 5, completion_tokens: 2 } })
+      frame(response, '[DONE]')
+      response.end()
+    })
+    running.push(upstream)
+    const chunks = await collect(adapterFor(routeFor(upstream.url)).stream(oneShot()))
+    expect(chunks).toEqual([
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: 'hi' },
+      { type: 'block-end', index: 0, block: { type: 'text', text: 'hi' } },
+      { type: 'usage', usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 } },
+      { type: 'finish', reason: { kind: 'stop' }, replayState: replayOf([null]) },
+    ])
+  })
+
   it('streams a text turn through an anthropic-messages route', async () => {
     const upstream = await provider((response) => { messagesTurn(response) })
     running.push(upstream)
