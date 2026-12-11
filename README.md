@@ -13,12 +13,13 @@ configured provider profile, answered over the four wires
 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) implements — the
 OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, the
 OpenAI Responses API, and Gemini's native `generateContent` — so no provider SDK
-and no installed catalog sits in the request path. The library owns request bodies, authentication, retries,
-server-sent-event framing, error classification, and model listing; this plugin
-owns what the harness seam asks of an adapter and what a durable session needs
-around a call. A profile is self-contained — wire protocol, endpoint, credential
-reference, request-body extras, concurrency, image input, and the models served
-— so a gateway, a national API, and a corporate proxy reach one code path. The
+and no installed catalog sits in the request path. The library owns request
+bodies, authentication, retries, server-sent-event framing, error
+classification, and model listing; this plugin owns what the harness seam asks of
+an adapter and what a durable session needs around a call. A profile is
+self-contained — wire protocol, endpoint, credential reference, request-body
+extras, concurrency, image input, and the models served — so a gateway, a
+national API, and a corporate proxy reach one code path. The
 shape ports OpenWebCode's model-provider layer onto the harness seam: one
 document describes every provider, and the route set follows it live.
 
