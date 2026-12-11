@@ -55,6 +55,10 @@ const ENDPOINT_DEFAULTS: Readonly<Record<InterfaceType, string>> = {
   'openai-chat-completions': 'https://api.openai.com/v1',
   'anthropic-messages': 'https://api.anthropic.com/v1',
   'openai-responses': 'https://api.openai.com/v1',
+  // Gemini's native wire, without the `/openai` compatibility segment: the
+  // model-scoped `models/{model}:generateContent` path hangs off the version
+  // segment, which is the endpoint the library appends it to.
+  'google-generative-ai': 'https://generativelanguage.googleapis.com/v1beta',
 }
 
 /**

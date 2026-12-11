@@ -9,11 +9,11 @@ English | [中文](README.zh.md)
 ## Summary
 
 `@snnh/dsh-llm-service-lite` adapts third-party model endpoints: one route per
-configured provider profile, answered over the three wires
+configured provider profile, answered over the four wires
 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) implements — the
-OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, and
-the OpenAI Responses API — so no provider SDK and no installed catalog sits in
-the request path. The library owns request bodies, authentication, retries,
+OpenAI-compatible chat-completions wire, the Anthropic Messages protocol, the
+OpenAI Responses API, and Gemini's native `generateContent` — so no provider SDK
+and no installed catalog sits in the request path. The library owns request bodies, authentication, retries,
 server-sent-event framing, error classification, and model listing; this plugin
 owns what the harness seam asks of an adapter and what a durable session needs
 around a call. A profile is self-contained — wire protocol, endpoint, credential
@@ -188,7 +188,7 @@ that release states are worth knowing here:
   `INVALID_TOOL_ARGUMENTS` arrive as codes, so a throttled route is repeated, an
   exhausted balance is not, and a truncated argument stream gets its one retry
   in the harness's own vocabulary. A stream truncated without a terminal event
-  reports `error` on all three wires, which this plugin turns into a retryable
+  reports `error` on every wire, which this plugin turns into a retryable
   `TRANSPORT`, and Anthropic `tool_use`/`tool_result` pairing stays strict — the
   history built here answers every call whose result never arrived.
 
@@ -220,9 +220,9 @@ the models a session may ask it for:
 ```
 
 Everything else has a default, and every field is optional except the ones a
-protocol cannot invent. The example below exercises the whole vocabulary: four
-protocols and endpoints, a header-routed proxy, request-body extras, prompt
-caching, concurrency, and the capability declarations
+protocol cannot invent. The example below exercises the whole vocabulary: one
+route per protocol, a header-routed proxy, request-body extras, prompt caching,
+concurrency, and the capability declarations
 [below](#declare-what-a-model-can-do).
 
 ```yaml
@@ -278,6 +278,22 @@ caching, concurrency, and the capability declarations
               effort: [minimal, low, medium, high]
               thinking: [disabled]
               responsesEncryptedReplay: true
+      # Gemini's native generateContent wire: the model id is scoped by the
+      # endpoint, thoughts come back signed, and the effort ladder is the one
+      # its thinkingLevel accepts.
+      gemini:
+        interfaceType: google-generative-ai
+        baseURL: https://generativelanguage.googleapis.com/v1beta
+        apiKeyEnv: GEMINI_API_KEY
+        models:
+          - id: gemini-4
+            contextWindow: 1048576
+            maxTokens: 65536
+            capabilities:
+              modalities: [text, image, video]
+              effort: [minimal, low, medium, high, xhigh]
+              thinking: [enabled]
+              thinkingStyle: adaptive
       # An endpoint reached over the Anthropic Messages protocol, with prompt
       # caching and its thinking modes declared.
       claude:
@@ -308,7 +324,7 @@ caching, concurrency, and the capability declarations
 |---|---|---|
 | `displayName` | the route key | Label shown by selection surfaces; the `providers` key stays the route a request selects |
 | `enabled` | `true` | Whether the route registers at all |
-| `interfaceType` | required | `openai-chat-completions`, `anthropic-messages`, or `openai-responses`; each selects its own transport |
+| `interfaceType` | required | `openai-chat-completions`, `anthropic-messages`, `openai-responses`, or `google-generative-ai`; each selects its own transport |
 | `baseURL` | protocol default | Endpoint of every model on the route; the protocol's usual host and version segment apply when omitted |
 | `catalog` | none | Official-format model configuration this route starts from: the path of a provider file, or its parsed content |
 | `apiKeyEnv` | absent | Credential reference resolved per request through the credential seam |
@@ -355,11 +371,11 @@ providers:
 
 ### Declare what a model can do
 
-A model entry's `capabilities` are declarations about the endpoint, never guesses: a capability left out is one this adapter does not claim, and one it declares is honoured or refused by name — never accepted with nothing behind it. `effort` lists the selectable reasoning levels and its values are the wire spellings, so a gateway with its own vocabulary declares that vocabulary. `thinking` lists the accepted thinking modes (`enabled`, `disabled`, `adaptive`). `thinkingStyle` says how the endpoint spells the switch: `thinking: { type: … }`, a top-level `enable_thinking` boolean, `fixed` for a model that always thinks, or `effort_only` — the explicit spelling of an endpoint that takes an effort level and has no switch, which is the same request an omitted style sends. `reasoningContent` declares that the endpoint returns reasoning in `reasoning_content`, which is what lets a later request replay prior thinking. `replayReasoning` decides whether that prior thinking actually travels back: absent defers to the model's family (see below), `true` sends it, and a family whose follow-up turns are rejected without it refuses to be turned off. `tools` declares whether tool declarations may be sent at all: a model that turns them off receives none rather than a list its endpoint would reject. `modalities` names what the endpoint accepts — `text`, `image`, `video`. `image` is carried: a retained occurrence is read from the attachment provider at the model's pixel budget (or its source dimensions), re-encoded to the model's byte target, and sent as an inline base64 content part the wire spells for itself, while an occurrence the session already offloaded contributes its placeholder text instead. A route's accumulated request is bounded by `imageRequestMaxBytes`, `imageRequestMaxImages`, `imageOffloadByteQuantum`, and `imageOffloadCountQuantum`; a request over budget fails with `IMAGE_OFFLOAD_REQUIRED` naming how many oldest occurrences to offload rather than dropping an image silently. `video` is accepted and carried as a file: a video occurrence reaches the model as the same handle text every file contributes, and a native part waits for the harness's own video content block. `responsesEncryptedReplay` asks the Responses wire for `reasoning.encrypted_content`, whose item the library hands back verbatim on the next turn. `systemPromptUpdate` and `toolUpdate` declare the two mid-conversation reads a Messages endpoint can be asked for: the latest system message as the complete effective prompt, and a tool change as an activation or deactivation of a tool the declaration list already names. Declaring either is what makes the harness hand this route `tool-addition` and `tool-removal` blocks instead of restating the prompt and the tool list on every turn, and the declarations of the tools it defers then carry `defer_loading`. Both are refused on the two OpenAI wires, which have no mid-history part to read. `imageTokens` declares the endpoint's own visual-token accounting — `{ kind: area, per: 750 }` for a flat pixel grid, or `{ kind: tiles, tile: 512, base: 85, perTile: 170 }` for a base price plus a price per square tile — which is what the token meter reads to price an image-bearing context; a route that declares none keeps the meter's own structural heuristic rather than a number this adapter guessed.
+A model entry's `capabilities` are declarations about the endpoint, never guesses: a capability left out is one this adapter does not claim, and one it declares is honoured or refused by name — never accepted with nothing behind it. `effort` lists the selectable reasoning levels and its values are the wire spellings, so a gateway with its own vocabulary declares that vocabulary. `thinking` lists the accepted thinking modes (`enabled`, `disabled`, `adaptive`). `thinkingStyle` says how the endpoint spells the switch: `thinking: { type: … }`, a top-level `enable_thinking` boolean, `fixed` for a model that always thinks, or `effort_only` — the explicit spelling of an endpoint that takes an effort level and has no switch, which is the same request an omitted style sends. A Gemini model declares `adaptive`: it sends the chosen level as the wire's `thinkingLevel` and asks for thought summaries, which is how a signed answer or call comes back at all. `reasoningContent` declares that the endpoint returns reasoning in `reasoning_content`, which is what lets a later request replay prior thinking. `replayReasoning` decides whether that prior thinking actually travels back: absent defers to the model's family (see below), `true` sends it, and a family whose follow-up turns are rejected without it refuses to be turned off. `tools` declares whether tool declarations may be sent at all: a model that turns them off receives none rather than a list its endpoint would reject. `modalities` names what the endpoint accepts — `text`, `image`, `video`. `image` is carried: a retained occurrence is read from the attachment provider at the model's pixel budget (or its source dimensions), re-encoded to the model's byte target, and sent as an inline base64 content part the wire spells for itself, while an occurrence the session already offloaded contributes its placeholder text instead. A route's accumulated request is bounded by `imageRequestMaxBytes`, `imageRequestMaxImages`, `imageOffloadByteQuantum`, and `imageOffloadCountQuantum`; a request over budget fails with `IMAGE_OFFLOAD_REQUIRED` naming how many oldest occurrences to offload rather than dropping an image silently. `video` is accepted and carried as a file: a video occurrence reaches the model as the same handle text every file contributes, and a native part waits for the harness's own video content block. `responsesEncryptedReplay` asks the Responses wire for `reasoning.encrypted_content`, whose item the library hands back verbatim on the next turn. `systemPromptUpdate` and `toolUpdate` declare the two mid-conversation reads a Messages endpoint can be asked for: the latest system message as the complete effective prompt, and a tool change as an activation or deactivation of a tool the declaration list already names. Declaring either is what makes the harness hand this route `tool-addition` and `tool-removal` blocks instead of restating the prompt and the tool list on every turn, and the declarations of the tools it defers then carry `defer_loading`. Both are refused on every wire but the Messages one, which is the only transport here with a mid-history `system` part to read. `imageTokens` declares the endpoint's own visual-token accounting — `{ kind: area, per: 750 }` for a flat pixel grid, or `{ kind: tiles, tile: 512, base: 85, perTile: 170 }` for a base price plus a price per square tile — which is what the token meter reads to price an image-bearing context; a route that declares none keeps the meter's own structural heuristic rather than a number this adapter guessed.
 
-**Family defaults.** A hand-written profile states what its author knows and leaves the rest to the model's family: `src/model-defaults.ts` is a reviewed table of what the mainstream families document — the image input a vision model takes, the effort ladder and the level its own platform applies by default, the switch spelling, and whether prior reasoning must travel back. The table only fills what the profile left open, so a profile field always wins; a family that shows no entry for a model leaves the adapter's own conservative answer in place; and nothing in it defaults a sampling parameter, because vendors disagree about the reachable ranges and the endpoint's own default beats an invented one. Each entry records the vendor documentation it came from, and only the model owner's own platform is ever a source: what a reseller or gateway requires of the same model id is not.
+**Family defaults.** A hand-written profile states what its author knows and leaves the rest to the model's family: `src/model-defaults.ts` is a reviewed table of what the mainstream families document — the image input a vision model takes, the effort ladder and the level its own platform applies by default, the switch spelling, and whether prior reasoning must travel back. The table only fills what the profile left open, so a profile field always wins; a family that shows no entry for a model leaves the adapter's own conservative answer in place; and nothing in it defaults a sampling parameter, because vendors disagree about the reachable ranges and the endpoint's own default beats an invented one. Each entry records the vendor documentation it came from, and only the model owner's own platform is ever a source: what a reseller or gateway requires of the same model id is not. Gemini has no entry here yet: a Gemini profile states its own capacities, and the numbers in the example above are the ones the library's own preset publishes for that family (`presets/mainstream-2026-12.config.yaml`, checked 2026-12-05), so nothing about them is invented here.
 
-A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the wires treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then `defaults.maxTokens`, then the family's documented cap; `openai-responses` also always sends `max_output_tokens`, because this adapter declares the model's capacity as that route's default cap — the caller's value first, then `defaults.maxTokens`.
+A model entry's `defaults` state the request parameters its endpoint wants when the caller states none: `temperature`, `topP`, `topK`, and `maxTokens`. Each is written only where the caller's own request left it unstated, so a default can never override an explicit choice; `topK` is refused on `openai-responses`, which has no top-k field, and carried on the other three; and `defaults.maxTokens` is what a caller that stated no cap receives. A model's own `maxTokens` is a capacity rather than a request default, and the wires treat the output cap differently: `chat-completions` sends `max_tokens` only when the caller, or a declared `defaults.maxTokens`, supplied one, so an endpoint that defaults its own ceiling keeps it; `anthropic-messages` requires the field on every request and takes the caller's value, then `defaults.maxTokens`, then the family's documented cap; `openai-responses` also always sends `max_output_tokens`, because this adapter declares the model's capacity as that route's default cap — the caller's value first, then `defaults.maxTokens`; and `google-generative-ai` states `generationConfig.maxOutputTokens` only when the caller or a declared `defaults.maxTokens` supplied one, the way the chat wire leaves the endpoint's own ceiling alone.
 
 An image request needs the attachment provider mounted (`attachments`); a deployment serving text-only routes never mounts one, and a route that declares `image` without it fails the request before the endpoint sees a partial call.
 
@@ -369,7 +385,7 @@ Each operation captures the current provider set. A changed route set — or a r
 
 ### Discover models from endpoints
 
-The plugin answers "which models can this endpoint serve?" for a route a configuration surface is editing or drafting. A configured route supplies its stored endpoint, protocol, headers, and credential inside the Host; a draft supplies its own endpoint and protocol, and a one-shot key wins over the stored credential for that query. The listing itself is `@snnh/llm-api`'s: a throwaway configuration is built from the draft and asked, so an OpenAI-compatible endpoint is read at `GET {baseURL}/models` with bearer auth and an Anthropic Messages endpoint with `x-api-key` and `anthropic-version`, in the shapes that library reads — the standard `data` array and the enriched `models` map. The reply is candidate metadata a surface may offer for adoption: nothing is stored, and the profile a user saves decides what a route serves. A failure keeps the harness code the library's answer deserves — `AUTH` for a rejected credential, `RATE_LIMIT` for a throttled one, `SERVER` for an endpoint that failed, `DISCOVERY_FAILED` for a listing that cannot be read — and a protocol this plugin does not serve is refused as `INVALID_CONFIG` before any request is made.
+The plugin answers "which models can this endpoint serve?" for a route a configuration surface is editing or drafting. A configured route supplies its stored endpoint, protocol, headers, and credential inside the Host; a draft supplies its own endpoint and protocol, and a one-shot key wins over the stored credential for that query. The listing itself is `@snnh/llm-api`'s: a throwaway configuration is built from the draft and asked, so an OpenAI-compatible endpoint is read at `GET {baseURL}/models` with bearer auth and an Anthropic Messages endpoint with `x-api-key` and `anthropic-version`, in the shapes that library reads — the standard `data` array and the enriched `models` map. A Gemini route is read the same way, at its own `GET {baseURL}/models` with `x-goog-api-key` and the `models/` prefix stripped from the ids the endpoint lists. The reply is candidate metadata a surface may offer for adoption: nothing is stored, and the profile a user saves decides what a route serves. A failure keeps the harness code the library's answer deserves — `AUTH` for a rejected credential, `RATE_LIMIT` for a throttled one, `SERVER` for an endpoint that failed, `DISCOVERY_FAILED` for a listing that cannot be read — and a protocol this plugin does not serve is refused as `INVALID_CONFIG` before any request is made.
 
 ### Failures and recovery
 
@@ -434,7 +450,7 @@ Three rules shape the package. A profile is the whole truth: nothing is inferred
 | `src/runtime.ts` | One `@snnh/llm-api` instance per route, built from the resolved profile |
 | `src/request.ts` | Durable history to the library's request vocabulary, pairing repair included |
 | `src/stream.ts` | The library's unified events to harness chunks, with token accounting |
-| `src/replay.ts` | Adapter-private reasoning replay metadata for signed and encrypted thinking |
+| `src/replay.ts` | Adapter-private replay metadata: signed thinking, encrypted reasoning, and Gemini thought signatures |
 | `src/failure.ts` | The library's failures in the harness's stable code vocabulary |
 | `src/api-key.ts` | The credential check the harness no longer exports |
 | `src/limiter.ts` | Per-route FIFO admission control |
@@ -465,11 +481,15 @@ it owns is the seam around them:
   prompt; a later `system` or `developer` turn keeps its position as a system
   message, with tool additions and removals as the library's `toolChanges`
   reference list.
-- **Reasoning.** Prior reasoning is replayed only for the provider that produced
-  it. Signed thinking travels with its signature — read from adapter-private
-  replay metadata on the assistant message, the one place the harness reserves
-  for exactly this — and a Messages turn whose signatures are all gone sends no
-  reasoning at all rather than a request the endpoint rejects with a 400.
+- **Reasoning and signatures.** Prior reasoning is replayed only for the
+  provider that produced it. Signed thinking travels with its signature — read
+  from adapter-private replay metadata on the assistant message, the one place
+  the harness reserves for exactly this — and a Messages turn whose signatures
+  are all gone sends no reasoning at all rather than a request the endpoint
+  rejects with a 400. Gemini's thought signatures ride the same envelope: an
+  answer keeps the signature it was issued with, and a call keeps both its
+  signature and the provider's own call id, which the paired result hands back
+  so the endpoint can match them.
 - **Streams.** `src/stream.ts` rebuilds block identity, ordering, and closure
   from the library's deltas and whole-value events, splits cached prompt tokens
   out of a total that includes them on the two OpenAI wires while leaving the
@@ -513,7 +533,7 @@ Nothing in the translation is per-request random: the same history produces the 
 
 #### What the model sees
 
-Content deltas become text blocks, thinking becomes reasoning blocks, signed thinking keeps its signature as replay metadata, and tool-call fragments become one call each. The provider's stop reason is mapped onto the harness vocabulary, and a stream that ends without one is a transport failure rather than a completed turn.
+Content deltas become text blocks, thinking becomes reasoning blocks, signed thinking and signed answers keep their signatures as replay metadata, and tool-call fragments become one call each. The provider's stop reason is mapped onto the harness vocabulary, and a stream that ends without one is a transport failure rather than a completed turn.
 
 #### Token effect
 
@@ -526,12 +546,12 @@ Replayed reasoning is byte-identical to what the provider returned — text, sig
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- **Three protocols, three wires.** The library carries each protocol's own features; two of them never reach the session. The Responses API's server-side tool activity (`server_tool`, `web_search_call`) has no harness block, so it is ignored rather than invented, and no `store` field is sent, so a deployment keeps provider-side state out of the request path.
+- **Four protocols, four wires.** The library carries each protocol's own features; some of them never reach the session. The Responses API's server-side tool activity (`server_tool`, `web_search_call`) has no harness block, so it is ignored rather than invented, and no `store` field is sent, so a deployment keeps provider-side state out of the request path. Gemini's own server-side grounding behaves the same way: there is no block for it, so it is not invented.
 - **Generated images are not carried.** A model that answers with pictures is outside what the library's event stream models, so `capabilities.imageOutput` is gone: every route states text output, and a session that needs generated images reaches a route whose adapter declares them. Input images, their projection, and visual-token pricing are unaffected.
 - **Configuration lives on the Models page seats, the plugin page, or in the patch.** The plugin fills the Models page's adapter-family extension seats and the bundle's page under **Plugins**; the profile's `cordis.patch.yml` remains the surface for hand-written fields the editors do not render (see [Mount](#mount)).
-- **Video input arrives as a file, not as moving pictures.** A declared `video` input is carried as the file handle every attachment contributes, because no wire here has a video part and the harness has no video content block yet. `image` input is carried, and so is the token accounting a profile declares through `imageTokens`; a route that declares none keeps the meter's structural heuristic, and no adapter-authored handle text travels beside the bytes, so a priced occurrence counts the visual tokens the endpoint charges and nothing this adapter invented.
+- **Video input arrives as a file, not as moving pictures.** A declared `video` input is carried as the file handle every attachment contributes, because the harness has no video content block yet — the Gemini wire has a video part, but nothing in a session can reach it as one. `image` input is carried, and so is the token accounting a profile declares through `imageTokens`; a route that declares none keeps the meter's structural heuristic, and no adapter-authored handle text travels beside the bytes, so a priced occurrence counts the visual tokens the endpoint charges and nothing this adapter invented.
 - **No adapter-side retries.** The library is configured with one attempt per call, so the provider's retry policy is executed by `dsh-llm-retry` at the durable step boundary, and a retry re-derives the whole request.
-- **Replay metadata is adapter-private.** One envelope per response carries each reasoning block's provider value (signature, redacted payload, or reasoning item) under its emitted block index. It is written only by this adapter, read only back into the provider that produced it, and ignored when another adapter, another model, or an older schema wrote it.
+- **Replay metadata is adapter-private.** One envelope per response carries each block's provider value under its emitted block index: a reasoning block's signature, redacted payload, or reasoning item; a Gemini answer's thought signature; and a Gemini call's signature and provider id. Version 2 writes those; a version-1 envelope, written before thought signatures existed, still replays its reasoning. It is written only by this adapter, read only back into the provider that produced it, and ignored when another adapter, another model, or an older schema wrote it.
 - **Mid-history changes are the endpoint's own contract.** A route that declared `systemPromptUpdate` or `toolUpdate` receives them as `system`-role history messages, which `@snnh/llm-api` carries in the position the session put them and gates behind the beta header that part needs on its own. Nothing is moved or dropped: what such a message may contain and between which turns it is accepted stay the endpoint's rules, and a block a system role cannot carry at all is refused before the request leaves as `UNSUPPORTED_CONTENT`.
 - **No streaming usage in the absence of a report.** An endpoint that never sends a usage chunk leaves token accounting to the harness's estimator.
 

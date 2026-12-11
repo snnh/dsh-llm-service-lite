@@ -4,6 +4,52 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.4.0 — 2026-12-11
+
+Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`
+`4.2.0-alpha.3` (tests: 25 files / 368 cases). A new wire, and the replay
+metadata that wire needs.
+
+### Added
+
+- **`google-generative-ai`, Gemini's native `generateContent` wire.** A profile
+  now names a fourth protocol; the request path translates it to the library's
+  own name for the same wire (`gemini-generate-content`), defaults the endpoint
+  to `https://generativelanguage.googleapis.com/v1beta`, and serves the
+  model-scoped `models/{model}:generateContent` path the library builds. The
+  protocol is spelled the way the harness's Models page spells it, so one
+  vocabulary covers both surfaces.
+- **Thought signatures replay.** Gemini binds a signature to an answer and to a
+  tool call, and refuses a follow-up turn that comes back without them. The
+  harness's text and tool-call blocks have no field for one, so they ride the
+  adapter-private replay envelope: version 2 writes `text` and `tool-call`
+  entries beside the `reasoning` entries version 1 wrote, and an answer that
+  carries a signature travels back as content parts rather than a joined
+  string. A version-1 envelope from an older session still replays its
+  reasoning.
+- **A Gemini route is discoverable.** The endpoint interrogation reads
+  `GET {baseURL}/models` with `x-goog-api-key`, strips the `models/` prefix from
+  the ids it lists, and keeps `inputTokenLimit`/`outputTokenLimit` as the
+  candidate's capacities — the same surface every other protocol gets.
+
+### Fixed
+
+- **`effort_only` routes sent a switch the style refuses.** A model declaring
+  `effort_only` — the style that says the endpoint has no thinking switch, such
+  as the researched Kimi K3 family — received `thinking: enabled` beside its
+  effort level, which the library rejects, so every effort-bearing request on
+  such a route failed before it left. Only a level that *is* a thinking mode
+  now sends one; a mode the caller picked still travels, so an endpoint that
+  cannot obey it answers with its own refusal instead of a request that quietly
+  dropped the choice.
+
+### Changed
+
+- **`systemPromptUpdate` and `toolUpdate` are refused by protocol, not by
+  exception.** Both are carried as mid-history `system` parts, which only the
+  Messages transport has; the refusal message now says so instead of naming the
+  two OpenAI wires, which was already wrong for the fourth.
+
 ## 0.3.4 — 2026-12-11
 
 Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`

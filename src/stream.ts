@@ -16,9 +16,10 @@
  *   beside cached input); the chat-completions and Responses wires fold cache
  *   hits into their prompt total while the Messages wire reports it separately,
  *   so the subtraction happens only where the wire's own total includes it.
- * - **Reasoning replay.** Each reasoning block's provider value is kept as
+ * - **Replay metadata.** Each reasoning block's provider value is kept as
  *   adapter-private metadata on the terminal `finish`, which is the only place
- *   the harness hands back to the request path.
+ *   the harness hands back to the request path; so are the thought signatures
+ *   Gemini binds to an answer and to a tool call, and the call id it reuses.
  *
  * @module dsh-llm-service-lite/stream
  */
@@ -188,6 +189,12 @@ export async function* translateStream(
         }
         sawOutput = true
         yield { type: 'block-end', index: text.index, block: { type: 'text', text: text.text } }
+        // Gemini signs the answer it produced; the harness's text block has no
+        // slot for that signature, so it is kept beside the block — same
+        // position — and sent back as the text part's own signature.
+        if (event.signature !== undefined && event.signature.length > 0) {
+          entries[text.index] = { kind: 'text', signature: event.signature }
+        }
         text = undefined
         break
       }
@@ -215,7 +222,7 @@ export async function* translateStream(
           index: reasoning.index,
           block: { type: 'reasoning', text: reasoning.text.length === 0 ? event.text : reasoning.text },
         }
-        entries[reasoning.index] = { thinking: thinkingOf(event) }
+        entries[reasoning.index] = { kind: 'reasoning', thinking: thinkingOf(event) }
         reasoning = undefined
         break
       }
@@ -262,6 +269,17 @@ export async function* translateStream(
             name: event.name.length === 0 ? call.name : event.name,
             arguments: JSON.stringify(event.input),
           },
+        }
+        // The call's signature and the provider's own call id travel beside the
+        // block: the harness's tool-call block carries neither, and Gemini needs
+        // both back on the turn that answers the call.
+        if ((event.signature !== undefined && event.signature.length > 0)
+          || (event.providerId !== undefined && event.providerId.length > 0)) {
+          entries[call.index] = {
+            kind: 'tool-call',
+            ...event.signature === undefined || event.signature.length === 0 ? {} : { signature: event.signature },
+            ...event.providerId === undefined || event.providerId.length === 0 ? {} : { providerId: event.providerId },
+          }
         }
         break
       }

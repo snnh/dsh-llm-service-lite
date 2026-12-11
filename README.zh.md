@@ -7,7 +7,7 @@
 
 ## 概述
 
-`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) 实现的三条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages 与 OpenAI Responses API——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
+`@snnh/dsh-llm-service-lite` 负责适配第三方模型端点：每条已配置的服务商档案一条路由，统一走 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api) 实现的四条线协议——OpenAI 兼容的 chat-completions、Anthropic Messages、OpenAI Responses API，以及 Gemini 原生的 `generateContent`——因此请求路径里既没有服务商 SDK，也没有已安装目录。请求体、认证、重试、SSE 分帧、错误分类与模型列举都由该库负责；本插件负责 harness 服务缝对适配器的要求，以及一次调用周围的持久会话需求。一条档案是自包含的——线协议、端点、凭据引用、请求体附加字段、并发度，以及该端点所服务的模型——因此自建网关、国产模型 API 与公司网络里的代理走同一条代码路径，也不必有人事先认识这个服务商。
 
 ## 目录
 
@@ -40,9 +40,9 @@ dsh plugin --profile web add @snnh/dsh-llm-service-lite
 dsh plugin --profile web add github:snnh/dsh-llm-service-lite
 ```
 
-三条线协议不在本仓库实现，而来自
+线协议不在本仓库实现，而来自
 [`@snnh/llm-api`](https://www.npmjs.com/package/@snnh/llm-api)：它是本包的普通 registry 依赖，
-随包一起装上，自身不需要构建步骤。想用更新的线协议，升级那一个依赖即可——三条线是它的代码，
+随包一起装上，自身不需要构建步骤。想用更新的线协议，升级那一个依赖即可——四条线是它的代码，
 本插件按版本范围取用，而不是内置一份副本。
 
 ## 挂载
@@ -129,7 +129,7 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 
 ### 线协议库
 
-三条线来自 registry 上的 `@snnh/llm-api`（`^0.3.1`）。这一版有三件事值得在这里说明：
+线协议来自 registry 上的 `@snnh/llm-api`（`^0.3.1`）。这一版有三件事值得在这里说明：
 
 - **家族用于归组模型，一条路由就是一个家族。** 每条路由声明它本身那一个家族，并让所有模型绑定上去
   （见 `src/runtime.ts` 的 `LLM_API_FAMILY`）。自 0.3.1 起，仅靠 provider 解析的模型只会得到一条
@@ -139,7 +139,7 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
   仍会下发，而调用方自己的值始终优先。
 - **失败有名字，不用猜。** `RATE_LIMITED`、`QUOTA_EXHAUSTED`、`INVALID_TOOL_ARGUMENTS` 都是独立错误码：
   被限流会重试、余额耗尽不会、被截断的工具参数按 harness 自己的词汇重试一次。流在没有终态事件时结束，
-  三条线统一报 `error`，本插件据此报可重试的 `TRANSPORT`；Anthropic 的 `tool_use`/`tool_result`
+  每条线统一报 `error`，本插件据此报可重试的 `TRANSPORT`；Anthropic 的 `tool_use`/`tool_result`
   仍是严格配对——本插件构建的历史会给每个没等到结果的调用补上答复。
 
 <a id="use-this-package"></a>
@@ -227,6 +227,22 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
               effort: [minimal, low, medium, high]
               thinking: [disabled]
               responsesEncryptedReplay: true
+      # Gemini's native generateContent wire: the model id is scoped by the
+      # endpoint, thoughts come back signed, and the effort ladder is the one
+      # its thinkingLevel accepts.
+      gemini:
+        interfaceType: google-generative-ai
+        baseURL: https://generativelanguage.googleapis.com/v1beta
+        apiKeyEnv: GEMINI_API_KEY
+        models:
+          - id: gemini-4
+            contextWindow: 1048576
+            maxTokens: 65536
+            capabilities:
+              modalities: [text, image, video]
+              effort: [minimal, low, medium, high, xhigh]
+              thinking: [enabled]
+              thinkingStyle: adaptive
       # An endpoint reached over the Anthropic Messages protocol, with prompt
       # caching and its thinking modes declared.
       claude:
@@ -257,7 +273,7 @@ harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，�
 |---|---|---|
 | `displayName` | 路由键 | 选择面展示的标签；`providers` 的键仍然是请求选择的路由 |
 | `enabled` | `true` | 该路由是否注册 |
-| `interfaceType` | 必填 | `openai-chat-completions`、`anthropic-messages` 或 `openai-responses`；每个值各自选择一条传输 |
+| `interfaceType` | 必填 | `openai-chat-completions`、`anthropic-messages`、`openai-responses` 或 `google-generative-ai`；每个值各自选择一条传输 |
 | `baseURL` | 协议默认端点 | 该路由所有模型的端点；省略时采用该协议惯用的主机与版本段 |
 | `catalog` | 无 | 该路由的起始官方格式模型配置：服务商文件的路径，或它解析后的内容 |
 | `apiKeyEnv` | 无 | 凭据引用，按请求经凭据缝解析 |
@@ -306,11 +322,11 @@ providers:
 
 <a id="declare-what-a-model-can-do"></a>
 
-模型条目的 `capabilities` 是对端点的声明，不是猜测：没写的就不声明，写下的要么被履行、要么在声明处被按名拒绝——绝不"接受却无人在用"。`effort` 列出可选的推理档位，其值即线上拼写，因此自有词汇表的网关直接声明自己的词汇。`thinking` 列出可接受的思考模式（`enabled`、`disabled`、`adaptive`）。`thinkingStyle` 说明端点如何表达这个开关：`thinking: { type: … }`、顶层 `enable_thinking` 布尔值、始终思考的 `fixed`，或 `effort_only`——"只收档位、没有开关"的显式写法，与省略样式发出的是同一个请求。`reasoningContent` 声明端点会以 `reasoning_content` 返回思考，这正是后续请求得以回带既有思考的依据。`replayReasoning` 决定这份既有思考是否真的发回：缺省交给模型家族（见下），`true` 表示发回；后续轮次缺它就被拒绝的家族，不允许关闭。`tools` 声明是否允许发送工具声明：关闭的模型收到的请求里没有工具列表，而不是一份会被端点拒绝的清单。`modalities` 声明端点接受哪些输入——`text`、`image`、`video`。其中 `image` 已被承载：保留的图片按模型声明的像素预算（或源尺寸）从附件提供方读取，按模型的字节目标重新编码，并以 base64 内联内容部分发出，具体拼写由线协议自己决定；已被会话卸载的图片则贡献它的占位文本。整条路由累计的请求由 `imageRequestMaxBytes`、`imageRequestMaxImages`、`imageOffloadByteQuantum` 与 `imageOffloadCountQuantum` 约束；超预算的请求以 `IMAGE_OFFLOAD_REQUIRED` 失败并给出必须卸载的最旧图片数量，而不是静默丢弃图片。`video` 被接受并以文件承载：一次视频出现以任何文件都会贡献的句柄文本抵达模型，原生部件要等 harness 自己的视频内容块。`responsesEncryptedReplay` 让 Responses 线索要 `reasoning.encrypted_content`，该库会在下一回合把对应的 reasoning item 原样交回。`systemPromptUpdate` 与 `toolUpdate` 声明 Messages 端点可以被要求的两种"会话中途读取"：把最新的 system 消息读作完整的生效提示词，以及把一次工具变更读作对声明列表中已有工具的启用或停用。声明其中任意一条，harness 才会把 `tool-addition` 与 `tool-removal` 块交给这条路由，而不是每回合重述提示词与工具列表；被推迟的工具，其声明随之带上 `defer_loading`。两条声明在两种 OpenAI 线上都会被拒绝——那里没有可供读取的中途部件。`imageTokens` 声明端点自己的视觉 token 计价——扁平像素网格用 `{ kind: area, per: 750 }`，底价加逐方形瓦片计价用 `{ kind: tiles, tile: 512, base: 85, perTile: 170 }`——token meter 正是据此为含图片的上下文计价；未声明该字段的路由保留 meter 自己的结构化启发式，而不是本适配器臆造的数值。
+模型条目的 `capabilities` 是对端点的声明，不是猜测：没写的就不声明，写下的要么被履行、要么在声明处被按名拒绝——绝不"接受却无人在用"。`effort` 列出可选的推理档位，其值即线上拼写，因此自有词汇表的网关直接声明自己的词汇。`thinking` 列出可接受的思考模式（`enabled`、`disabled`、`adaptive`）。`thinkingStyle` 说明端点如何表达这个开关：`thinking: { type: … }`、顶层 `enable_thinking` 布尔值、始终思考的 `fixed`，或 `effort_only`——"只收档位、没有开关"的显式写法，与省略样式发出的是同一个请求。Gemini 模型声明 `adaptive`：它把选中的档位作为线上的 `thinkingLevel` 发出，并要求返回思考摘要——带签名的答案或调用正是由此而来。`reasoningContent` 声明端点会以 `reasoning_content` 返回思考，这正是后续请求得以回带既有思考的依据。`replayReasoning` 决定这份既有思考是否真的发回：缺省交给模型家族（见下），`true` 表示发回；后续轮次缺它就被拒绝的家族，不允许关闭。`tools` 声明是否允许发送工具声明：关闭的模型收到的请求里没有工具列表，而不是一份会被端点拒绝的清单。`modalities` 声明端点接受哪些输入——`text`、`image`、`video`。其中 `image` 已被承载：保留的图片按模型声明的像素预算（或源尺寸）从附件提供方读取，按模型的字节目标重新编码，并以 base64 内联内容部分发出，具体拼写由线协议自己决定；已被会话卸载的图片则贡献它的占位文本。整条路由累计的请求由 `imageRequestMaxBytes`、`imageRequestMaxImages`、`imageOffloadByteQuantum` 与 `imageOffloadCountQuantum` 约束；超预算的请求以 `IMAGE_OFFLOAD_REQUIRED` 失败并给出必须卸载的最旧图片数量，而不是静默丢弃图片。`video` 被接受并以文件承载：一次视频出现以任何文件都会贡献的句柄文本抵达模型，原生部件要等 harness 自己的视频内容块。`responsesEncryptedReplay` 让 Responses 线索要 `reasoning.encrypted_content`，该库会在下一回合把对应的 reasoning item 原样交回。`systemPromptUpdate` 与 `toolUpdate` 声明 Messages 端点可以被要求的两种"会话中途读取"：把最新的 system 消息读作完整的生效提示词，以及把一次工具变更读作对声明列表中已有工具的启用或停用。声明其中任意一条，harness 才会把 `tool-addition` 与 `tool-removal` 块交给这条路由，而不是每回合重述提示词与工具列表；被推迟的工具，其声明随之带上 `defer_loading`。两条声明在除 Messages 之外的每条线上都会被拒绝——本插件承载的传输里，只有 Messages 有可供读取的中途 `system` 部件。`imageTokens` 声明端点自己的视觉 token 计价——扁平像素网格用 `{ kind: area, per: 750 }`，底价加逐方形瓦片计价用 `{ kind: tiles, tile: 512, base: 85, perTile: 170 }`——token meter 正是据此为含图片的上下文计价；未声明该字段的路由保留 meter 自己的结构化启发式，而不是本适配器臆造的数值。
 
-**家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。
+**家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。Gemini 目前没有条目：Gemini 档案自己声明容量，上面示例里的数字取自该库自带 preset 对该家族公布的值（`presets/mainstream-2026-12.config.yaml`，核对日期 2026-12-05），这里没有臆造。
 
-模型条目的 `defaults` 声明该端点在调用方未给值时所希望的请求参数：`temperature`、`topP`、`topK` 与 `maxTokens`。每个值只在调用方自己没写时才会写出，因此默认值永远不会覆盖显式选择；`topK` 在 `openai-responses` 上被拒绝，因为那条协议没有 top-k 字段；`defaults.maxTokens` 是未声明输出上限的调用方拿到的值。模型自己的 `maxTokens` 是能力而不是请求默认，三条线协议对输出上限的处理各不相同：`chat-completions` 仅在调用方（或声明的 `defaults.maxTokens`）给出上限时才发送 `max_tokens`，因此自己设有默认上限的端点会保留它；`anthropic-messages` 强制每个请求都带该字段，取值顺序是调用方的值 → `defaults.maxTokens` → 家族文档化的上限；`openai-responses` 同样总是发送 `max_output_tokens`：本适配器把模型的能力值声明为该路由的默认上限，取值顺序是调用方的值 → `defaults.maxTokens`。
+模型条目的 `defaults` 声明该端点在调用方未给值时所希望的请求参数：`temperature`、`topP`、`topK` 与 `maxTokens`。每个值只在调用方自己没写时才会写出，因此默认值永远不会覆盖显式选择；`topK` 在 `openai-responses` 上被拒绝（那条协议没有 top-k 字段），其余三条线都承载；`defaults.maxTokens` 是未声明输出上限的调用方拿到的值。模型自己的 `maxTokens` 是能力而不是请求默认，三条线协议对输出上限的处理各不相同：`chat-completions` 仅在调用方（或声明的 `defaults.maxTokens`）给出上限时才发送 `max_tokens`，因此自己设有默认上限的端点会保留它；`anthropic-messages` 强制每个请求都带该字段，取值顺序是调用方的值 → `defaults.maxTokens` → 家族文档化的上限；`openai-responses` 同样总是发送 `max_output_tokens`：本适配器把模型的能力值声明为该路由的默认上限，取值顺序是调用方的值 → `defaults.maxTokens`；`google-generative-ai` 只在调用方或声明的 `defaults.maxTokens` 给出上限时才写 `generationConfig.maxOutputTokens`，与 chat 线一样把端点自己的默认上限留给端点。
 
 图片请求需要挂载附件提供方（`attachments`）；只服务纯文本路由的部署从不挂载它，而声明了 `image` 却没有附件提供方的路由，会在端点看到任何部分调用之前就让请求失败。
 
@@ -320,7 +336,7 @@ providers:
 
 ### 从端点发现模型
 
-配置面在编辑或起草一条路由时，本插件回答"这个端点能提供哪些模型"。已配置的路由在 Host 内部提供已存的端点、协议、请求头与凭据；草稿提供自己的端点与协议，它带的一次性凭据在该次查询中优先于已存凭据。列表读取本身属于 `@snnh/llm-api`：草稿被建成一份一次性配置再向它提问，因此 OpenAI 兼容端点按 `GET {baseURL}/models` 走 bearer 认证读取，Anthropic Messages 端点则带 `x-api-key` 与 `anthropic-version`，读的是该库认识的那些形态——标准 `data` 数组与增强的 `models` 映射。回复只是候选元数据，供配置面采用：不落盘任何内容，路由服务什么由用户保存的档案决定。失败会保留该库答案应得的 harness 代码：凭据被拒绝是 `AUTH`，被限流是 `RATE_LIMIT`，端点自身出错是 `SERVER`，而读不出列表是 `DISCOVERY_FAILED`；本插件不服务的协议在发出任何请求之前就按 `INVALID_CONFIG` 拒绝。
+配置面在编辑或起草一条路由时，本插件回答"这个端点能提供哪些模型"。已配置的路由在 Host 内部提供已存的端点、协议、请求头与凭据；草稿提供自己的端点与协议，它带的一次性凭据在该次查询中优先于已存凭据。列表读取本身属于 `@snnh/llm-api`：草稿被建成一份一次性配置再向它提问，因此 OpenAI 兼容端点按 `GET {baseURL}/models` 走 bearer 认证读取，Anthropic Messages 端点则带 `x-api-key` 与 `anthropic-version`，读的是该库认识的那些形态——标准 `data` 数组与增强的 `models` 映射。Gemini 路由同样走它自己的 `GET {baseURL}/models`，带 `x-goog-api-key`，并把端点列出的 id 去掉 `models/` 前缀。回复只是候选元数据，供配置面采用：不落盘任何内容，路由服务什么由用户保存的档案决定。失败会保留该库答案应得的 harness 代码：凭据被拒绝是 `AUTH`，被限流是 `RATE_LIMIT`，端点自身出错是 `SERVER`，而读不出列表是 `DISCOVERY_FAILED`；本插件不服务的协议在发出任何请求之前就按 `INVALID_CONFIG` 拒绝。
 
 ### 失败与恢复
 
@@ -371,7 +387,7 @@ providers:
 | `src/runtime.ts` | 每条路由一个 `@snnh/llm-api` 实例，由解析后的档案构建 |
 | `src/request.ts` | 持久历史到该库请求词汇的映射，含配对修复 |
 | `src/stream.ts` | 该库的统一事件到 harness 分块，含 token 记账 |
-| `src/replay.ts` | 适配器私有的思考回放元数据，覆盖签名与加密思考 |
+| `src/replay.ts` | 适配器私有的回放元数据：带签名的思考、加密推理与 Gemini 的 thought signature |
 | `src/failure.ts` | 把该库的失败改写为 harness 稳定代码 |
 | `src/api-key.ts` | harness 不再导出的凭据检查 |
 | `src/limiter.ts` | 按路由的 FIFO 准入控制 |
@@ -388,7 +404,7 @@ providers:
 
 - **路由事实。** `src/runtime.ts` 把一条解析后的档案变成一份库配置：协议、端点、凭据、请求头、缓存模式、`extraBody`、带容量与能力的模型目录，以及家族文档化的输出上限。档案没有列出的模型按需声明——正是 `resolveModel` 报告的那份事实——因此只靠家族默认值描述的端点也能服务会话点名的 id。
 - **请求。** `src/request.ts` 把 harness 的持久块搬进该库的消息列表，并完成任何端点读取之前都需要的修复：无人回答的调用补占位结果，孤儿结果被丢弃，重复的调用 id 折叠为首次出现，重复结果只留首条，无法解析的参数串变成 `{}`。开头的 system 回合成为请求的 system 提示；其后的 `system` 或 `developer` 回合就地保留为 system 消息，工具增删写成该库的 `toolChanges` 引用列表。
-- **推理。** 只有当历史由产生它的同一服务商写下时才回带思考。带签名的思考连同签名一起回放——签名取自助手消息上的适配器私有回放元数据，那是 harness 专为此保留的唯一位置——而一条签名已全部丢失的 Messages 回合完全不发思考，而不是发一个端点会用 400 拒绝的请求。
+- **推理与签名。** 只有当历史由产生它的同一服务商写下时才回带思考。带签名的思考连同签名一起回放——签名取自助手消息上的适配器私有回放元数据，那是 harness 专为此保留的唯一位置——而一条签名已全部丢失的 Messages 回合完全不发思考，而不是发一个端点会用 400 拒绝的请求。Gemini 的 thought signature 走同一个信封：答案带着它被发出时的签名，调用则同时保留签名与服务商分配的调用 id，配对的结果再把它交回去，端点才能对上。
 - **流。** `src/stream.ts` 从该库的增量与整体值事件重建块的身份、顺序与关闭，在两条 OpenAI 线上把缓存命中的提示词 token 从包含它们的总数里拆出来，而 Messages 线本身分项报告、不做减法；终态原因被映射成 harness 的收尾。拒答是完成的回合，被截断的流是可重试的传输失败，干净但无内容的流则是 harness 称之为 `EMPTY_RESPONSE` 的退化完成。
 - **失败。** `src/failure.ts` 依据该库暴露的事实——状态码、代码与消息——分类，因为两套词汇在要紧处并不一致：该库把限流并入 `QUOTA`，而 harness 让 `RATE_LIMIT` 可重试、`QUOTA` 终局；该库只按自己的措辞识别超长提示词，而 harness 需要 `CONTEXT_WINDOW_EXCEEDED` 才会触发压缩。
 
@@ -422,7 +438,7 @@ harness 组装出的对话原样：系统提示词作为开头的 system 消息�
 
 #### 模型看到什么
 
-内容增量成为文本块，思考成为思考块，带签名的思考把签名留存为回放元数据，工具调用分片拼成一个个调用。服务商自己的停止原因被映射到 harness 词汇；没有停止原因就结束的流是传输失败，而不是完成的回合。
+内容增量成为文本块，思考成为思考块，带签名的思考与带签名的答案都把签名留存为回放元数据，工具调用分片拼成一个个调用。服务商自己的停止原因被映射到 harness 词汇；没有停止原因就结束的流是传输失败，而不是完成的回合。
 
 #### token 影响
 
@@ -435,12 +451,12 @@ harness 组装出的对话原样：系统提示词作为开头的 system 消息�
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与后续工作
 
-- **三条协议，三条线。** 各协议的特性由该库承载，其中两类永远到不了会话：Responses API 的服务端工具活动（`server_tool`、`web_search_call`）在 harness 里没有对应块，因此被忽略而不是被臆造；也不发送 `store` 字段，因此想要服务端状态的部署应把它排除在请求路径之外。
+- **四条协议，四条线。** 各协议的特性由该库承载，其中一些永远到不了会话：Responses API 的服务端工具活动（`server_tool`、`web_search_call`）在 harness 里没有对应块，因此被忽略而不是被臆造；也不发送 `store` 字段，因此想要服务端状态的部署应把它排除在请求路径之外。Gemini 自己的服务端接地同理——没有对应块，也就不被臆造。
 - **生成的图片不被承载。** 用图片作答的模型不在该库事件模型的范围内，因此 `capabilities.imageOutput` 已移除：所有路由都声明纯文本输出，需要生成图片的会话应走声明了该能力的适配器路由。输入图片、其投影与视觉 token 计价不受影响。
 - **配置在 Models 页扩展席位、插件页或 patch 里。** 本包填充 Models 页的适配器家族扩展席位，也提供 **Plugins** 页里本 bundle 的配置页；其余手写字段仍写在 profile 的 `cordis.patch.yml` 里（见[挂载](#mount)）。
-- **视频输入以文件抵达，而不是活动画面。** 声明的 `video` 输入以任何附件都会贡献的文件句柄承载，因为这里没有哪条线有视频部件、harness 也还没有视频内容块。`image` 输入已被承载，档案通过 `imageTokens` 声明的计价同样被承载；未声明该字段的路由保留 meter 的结构化启发式；字节旁边也不会附带适配器自撰的说明文本，因此一条被计价的出现次数只计入端点实际收取的视觉 token，不计入本适配器臆造的部分。
+- **视频输入以文件抵达，而不是活动画面。** 声明的 `video` 输入以任何附件都会贡献的文件句柄承载，因为 harness 还没有视频内容块——Gemini 的线协议有视频部件，但会话里没有任何东西能作为部件抵达它。`image` 输入已被承载，档案通过 `imageTokens` 声明的计价同样被承载；未声明该字段的路由保留 meter 的结构化启发式；字节旁边也不会附带适配器自撰的说明文本，因此一条被计价的出现次数只计入端点实际收取的视觉 token，不计入本适配器臆造的部分。
 - **适配器侧不重试。** 该库被配置为每次调用只尝试一次，重试策略由 `dsh-llm-retry` 在持久步骤边界执行，重试会重新推导整个请求。
-- **回放元数据是适配器私有的。** 每个响应一个信封，按发出的块序号保存各思考块的服务商值（签名、redacted 载荷或 reasoning item）。它只由本适配器写入，只回放给产生它的服务商，遇到别的适配器、别的模型或更旧的 schema 时被忽略。
+- **回放元数据是适配器私有的。** 每个响应一个信封，按发出的块序号保存各块的服务商值：思考块的签名、redacted 载荷或 reasoning item，Gemini 答案的 thought signature，以及 Gemini 调用的签名与服务商自己分配的调用 id。版本 2 写这些字段；在有 thought signature 之前写下的版本 1 信封，其思考仍然照旧回放。它只由本适配器写入，只回放给产生它的服务商，遇到别的适配器、别的模型或更旧的 schema 时被忽略。
 - **中途变更属于端点自己的契约。** 声明了 `systemPromptUpdate` 或 `toolUpdate` 的路由会以 `system` 角色历史消息接收它们：`@snnh/llm-api` 按会话给出的位置原样承载，并自行补上该部件需要的 beta 头。任何内容都不会被搬移或丢弃：这条消息能写什么、能落在哪些回合之间，都是端点自己的规则；而 system 角色根本承载不了的块，会在请求发出之前以 `UNSUPPORTED_CONTENT` 拒绝。
 - **没有用量报告就没有流式用量。** 从不发送用量块的服务商，其 token 记账交给 harness 的估算器。
 

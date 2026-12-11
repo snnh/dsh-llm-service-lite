@@ -12,12 +12,13 @@ import { describe, expect, it } from 'vitest'
 import { createLLM } from '@snnh/llm-api'
 import type { LLMConfig } from '@snnh/llm-api'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
+import type { ServedInterfaceType } from '../src/config.ts'
 import { LLM_API_FAMILY, LlmApiRuntime, llmApiConfigOf } from '../src/runtime.ts'
 
 /** One resolved route, with the overrides a case needs. */
 function profileOf(
   overrides: Record<string, unknown> = {},
-  provider: 'openai-chat-completions' | 'anthropic-messages' | 'openai-responses' = 'openai-chat-completions',
+  provider: ServedInterfaceType = 'openai-chat-completions',
 ): ResolvedOwcProviderProfile {
   const resolved = resolveProfiles({
     gateway: { interfaceType: provider, baseURL: 'https://gateway.test/v1', models: [{ id: 'm' }], ...overrides },
@@ -71,6 +72,35 @@ describe('route facts', () => {
       contextWindow: 8192,
       maxOutput: 1024,
     })
+  })
+
+  it('names a Gemini route the way the library does', () => {
+    const profile = profileOf({ models: [{ id: 'gemini-4', capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' } }] }, 'google-generative-ai')
+    const config = llmApiConfigOf(profile, 'sk-test')
+    expect(providerOf(config)).toMatchObject({
+      id: 'gateway',
+      // The profile vocabulary spells it the way the harness does; the library
+      // reads its own name for the same wire.
+      interfaceType: 'gemini-generate-content',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    })
+    expect(modelEntryOf(config, 'gemini-4')).toMatchObject({
+      capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' },
+    })
+    // Nothing makes the library send a cap on a wire that does not demand one.
+    expect(modelEntryOf(config, 'gemini-4').defaults).not.toHaveProperty('maxTokens')
+  })
+
+  it('states no thinking modes for a model that declared none', () => {
+    // An empty list would claim the endpoint accepts no mode at all, which is
+    // what turns an effort-bearing request into a refusal; a profile that said
+    // nothing about modes is left unsaid.
+    const profile = profileOf({
+      models: [{ id: 'm', capabilities: { effort: ['low', 'high'], thinkingStyle: 'adaptive' } }],
+    }, 'google-generative-ai')
+    const capabilities = modelEntryOf(llmApiConfigOf(profile, 'sk-test'), 'm').capabilities
+    expect(capabilities).not.toHaveProperty('thinking')
+    expect(capabilities).toMatchObject({ effort: ['low', 'high'], thinkingStyle: 'adaptive' })
   })
 
   it('leaves admission and retries to the layers that can be interrupted', () => {

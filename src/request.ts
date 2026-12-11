@@ -26,7 +26,7 @@ import type { ContentBlock, GenerateOptions, ImageBlock, RequestMessage } from '
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ContentPart, Message, NormalizedChatRequest, Thinking, ToolDef } from '@snnh/llm-api'
 import { offloadedImageText } from './images.ts'
-import { combineReasoning, replayEntriesOf } from './replay.ts'
+import { combineReasoning, replayEntriesOf, type ReplayEntry } from './replay.ts'
 import { reasoningLevelFor, reasoningLevelOf } from './models.ts'
 import type { ResolvedOwcModel, ResolvedOwcProviderProfile } from './profiles.ts'
 
@@ -192,22 +192,23 @@ function systemMessageOf(message: { readonly role: string; readonly content: rea
  * @param message - the assistant turn.
  * @param profile - the route the request is sent on.
  * @param model - the route's declared facts for this model.
+ * @param replayed - replay entries by block position, when the turn has any.
  * @returns the library's reasoning value, or undefined to send none.
  */
 function reasoningOf(
   message: Extract<RequestMessage, { role: 'assistant' }>,
   profile: ResolvedOwcProviderProfile,
   model: ResolvedOwcModel,
+  replayed: readonly ReplayEntry[] | undefined,
 ): Thinking | undefined {
   if (message.source.provider !== profile.provider) return undefined
   const texts: string[] = []
   const entries: Thinking[] = []
-  const replayed = replayEntriesOf(message.source.replayState)
   for (const [position, block] of message.content.entries()) {
     if (block.type !== 'reasoning') continue
     texts.push(block.text)
     const entry = replayed?.[position]
-    if (entry !== null && entry !== undefined) entries.push(entry.thinking)
+    if (entry?.kind === 'reasoning') entries.push(entry.thinking)
   }
   if (texts.length === 0) return undefined
   const combined = combineReasoning(texts, entries)
@@ -223,6 +224,39 @@ function reasoningOf(
   return model.replayReasoning && profile.interfaceType !== 'anthropic-messages'
     ? { text: reasoningTextOf(message) }
     : undefined
+}
+
+/**
+ * The content of one assistant turn, carrying the signatures a wire asked to
+ * see again.
+ *
+ * Text joins into one string — a parts array of plain text buys nothing — until
+ * a replayed signature appears, at which point every text block travels as its
+ * own part, in block order, so each signature stays with the words it signed.
+ * A block whose signature this adapter never stored is still carried as a part;
+ * only the signed ones are marked.
+ *
+ * @param message - the assistant turn.
+ * @param replayed - replay entries by block position, when the turn has any.
+ * @returns the library's content value, or undefined when the turn has no text.
+ */
+function assistantTextOf(
+  message: Extract<RequestMessage, { role: 'assistant' }>,
+  replayed: readonly ReplayEntry[] | undefined,
+): string | ContentPart[] | undefined {
+  const parts: ContentPart[] = []
+  let plain = ''
+  let signed = false
+  for (const [position, block] of message.content.entries()) {
+    if (block.type !== 'text' || block.text.length === 0) continue
+    const entry = replayed?.[position]
+    const signature = entry?.kind === 'text' ? entry.signature : undefined
+    if (signature !== undefined) signed = true
+    parts.push({ type: 'text', text: block.text, ...signature === undefined ? {} : { signature } })
+    plain += block.text
+  }
+  if (parts.length === 0) return undefined
+  return signed ? parts : plain
 }
 
 /**
@@ -270,24 +304,28 @@ export function toMessages(
         break
       }
       case 'assistant': {
-        const text = textOf(message)
-        const calls = message.content.flatMap((block) => {
+        const replayed = replayEntriesOf(message.source.replayState)
+        const text = assistantTextOf(message, replayed)
+        const calls = message.content.flatMap((block, position) => {
           if (block.type !== 'tool-call') return []
           const id = String(block.id)
           if (declaredCalls.has(id)) return []
           declaredCalls.add(id)
-          return [block]
+          const entry = replayed?.[position]
+          return [{ block, replay: entry?.kind === 'tool-call' ? entry : undefined }]
         })
-        const reasoning = reasoningOf(message, profile, model)
-        if (text.length > 0 || calls.length > 0 || reasoning !== undefined) {
+        const reasoning = reasoningOf(message, profile, model, replayed)
+        if (text !== undefined || calls.length > 0 || reasoning !== undefined) {
           out.push({
             role: 'assistant',
-            ...text.length === 0 ? {} : { content: text },
+            ...text === undefined ? {} : { content: text },
             ...calls.length === 0 ? {} : {
-              toolCalls: calls.map(block => ({
-                id: String(block.id),
-                name: block.name,
-                input: toolInputOf(block.arguments),
+              toolCalls: calls.map(call => ({
+                id: String(call.block.id),
+                name: call.block.name,
+                input: toolInputOf(call.block.arguments),
+                ...call.replay?.signature === undefined ? {} : { signature: call.replay.signature },
+                ...call.replay?.providerId === undefined ? {} : { providerId: call.replay.providerId },
               })),
             },
             ...reasoning === undefined ? {} : { reasoning },
@@ -296,12 +334,12 @@ export function toMessages(
           out.push({ role: 'assistant', content: TRIMMED_TURN_TEXT })
         }
         for (const call of calls) {
-          const id = String(call.id)
+          const id = String(call.block.id)
           const result = results.get(id)
           out.push({
             role: 'tool',
             toolCallId: id,
-            name: call.name,
+            name: call.block.name,
             content: result?.content ?? MISSING_RESULT_TEXT,
             ...result?.isError === true ? { isError: true } : {},
           })
@@ -380,7 +418,12 @@ export function chatRequestOf(
     // mode sends the mode. Both are the library's own vocabulary, which the
     // route's declared `thinkingStyle` then spells for the endpoint.
     ...level.effort === undefined ? {} : { effort: level.effort },
-    ...level.thinking === undefined
+    // `effort_only` says the endpoint has no switch: the effort level *is* the
+    // instruction, and a thinking field beside it is what that style refuses.
+    // A mode the caller picked still travels, so an endpoint that cannot obey
+    // it answers with its own refusal instead of a request that quietly
+    // dropped the choice.
+    ...level.thinking === undefined || (level.effort !== undefined && model.thinkingStyle === 'effort_only')
       ? {}
       : { thinking: level.mode === 'disabled' ? 'disabled' as const : level.mode ?? 'enabled' as const },
     ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },

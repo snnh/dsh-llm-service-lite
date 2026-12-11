@@ -8,6 +8,7 @@ import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { chatRequestOf, MISSING_RESULT_TEXT, toMessages, TRIMMED_TURN_TEXT } from '../src/request.ts'
 import { replayEnvelope, REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
+import type { ServedInterfaceType } from '../src/config.ts'
 import {
   assistant,
   developerWith,
@@ -27,7 +28,7 @@ import {
 
 /** One resolved route. */
 const routeFor = (
-  interfaceType: 'openai-chat-completions' | 'anthropic-messages' | 'openai-responses' = 'openai-chat-completions',
+  interfaceType: ServedInterfaceType = 'openai-chat-completions',
   overrides: Record<string, unknown> = {},
 ): ResolvedOwcProviderProfile => {
   const profile = resolveProfiles({
@@ -204,7 +205,10 @@ describe('reasoning replay', () => {
     const source = {
       replayState: replayEnvelope([
         null,
-        { thinking: { text: 'step one', signature: 'sig-1', blocks: [{ type: 'thinking' as const, text: 'step one', signature: 'sig-1' }] } },
+        {
+          kind: 'reasoning',
+          thinking: { text: 'step one', signature: 'sig-1', blocks: [{ type: 'thinking' as const, text: 'step one', signature: 'sig-1' }] },
+        },
       ]),
     }
     const sent = mapped(profile, {
@@ -239,9 +243,68 @@ describe('reasoning replay', () => {
     expect(sent.messages[1]).toMatchObject({ reasoning: { text: 'step one' } })
   })
 
+  it('carries a Gemini thought signature on the answer it signed', () => {
+    const profile = routeFor('google-generative-ai')
+    const sent = mapped(profile, {
+      messages: [
+        user([text('hi')]),
+        assistant([text('signed answer'), text(' unsigned tail')], {
+          replayState: replayEnvelope([null, { kind: 'text', signature: 'sig-text' }, null]),
+        }),
+      ],
+    })
+    // A signed turn travels as parts: each block keeps its own words, and only
+    // the block whose signature was recorded is marked.
+    expect(sent.messages[1]).toMatchObject({
+      content: [
+        { type: 'text', text: 'signed answer', signature: 'sig-text' },
+        { type: 'text', text: ' unsigned tail' },
+      ],
+    })
+  })
+
+  it('leaves an unsigned turn as one string, whatever the route', () => {
+    const profile = routeFor('google-generative-ai')
+    const sent = mapped(profile, {
+      messages: [user([text('hi')]), assistant([text('plain answer')], { replayState: replayEnvelope([null, null]) })],
+    })
+    expect(sent.messages[1]).toMatchObject({ content: 'plain answer' })
+  })
+
+  it('returns the call id and signature Gemini bound to a tool call', () => {
+    const profile = routeFor('google-generative-ai')
+    const sent = mapped(profile, {
+      messages: [
+        user([text('hi')]),
+        assistant([toolCall('call_a', 'shell', '{"cmd":"ls"}')], {
+          replayState: replayEnvelope([null, { kind: 'tool-call', signature: 'sig-call', providerId: 'gem-1' }]),
+        }),
+      ],
+    })
+    expect(sent.messages[1]).toMatchObject({
+      toolCalls: [{ id: 'call_a', name: 'shell', input: { cmd: 'ls' }, signature: 'sig-call', providerId: 'gem-1' }],
+    })
+  })
+
+  it('still reads a reasoning envelope written before thought signatures', () => {
+    // Version 1 wrote bare `{ thinking }` entries; a stored turn from that
+    // version must keep replaying rather than lose its signature.
+    const profile = routeFor('anthropic-messages')
+    const legacy = {
+      response: { kind: REPLAY_KIND, version: 1 },
+      blocks: [null, { thinking: { text: 'step one', signature: 'sig-legacy' } }],
+    }
+    const sent = mapped(profile, {
+      messages: [user([text('hi')]), assistant([text('done'), reasoning], { replayState: legacy })],
+    })
+    expect(sent.messages[1]).toMatchObject({
+      reasoning: { text: 'step one', signature: 'sig-legacy', blocks: [{ type: 'thinking', signature: 'sig-legacy' }] },
+    })
+  })
+
   it('replays the exact shape this adapter writes', () => {
     const profile = routeFor('anthropic-messages')
-    const envelope = replayEnvelope([null, { thinking: { text: 't', redacted: 'r' } }])
+    const envelope = replayEnvelope([null, { kind: 'reasoning', thinking: { text: 't', redacted: 'r' } }])
     expect(envelope.response).toEqual({ kind: REPLAY_KIND, version: REPLAY_VERSION })
     const sent = mapped(profile, {
       messages: [user([text('hi')]), assistant([text('done'), reasoning], { replayState: envelope })],
@@ -283,6 +346,35 @@ describe('request fields', () => {
       provider: 'gateway',
       model: 'm',
     })
+  })
+
+  it('sends no thinking switch beside an effort on an effort-only model', () => {
+    // `effort_only` states the endpoint has no switch; the effort level is the
+    // whole instruction, and a switch beside it is what the library refuses.
+    const profile = routeFor('openai-chat-completions', {
+      models: [{ id: 'm', capabilities: { effort: ['low', 'high'], thinkingStyle: 'effort_only' } }],
+    })
+    const sent = mapped(profile, { reasoningEffort: 'high' as never })
+    expect(sent).toMatchObject({ effort: 'high' })
+    expect(sent).not.toHaveProperty('thinking')
+  })
+
+  it('keeps the switch when the caller picked a mode', () => {
+    const profile = routeFor('openai-chat-completions', {
+      models: [{ id: 'm', capabilities: { thinking: ['enabled', 'disabled'], thinkingStyle: 'thinking' } }],
+    })
+    expect(mapped(profile, { reasoningEffort: 'disabled' as never })).toMatchObject({ thinking: 'disabled' })
+  })
+
+  it('sends both the level and the switch a Gemini route asks for', () => {
+    const profile = routeFor('google-generative-ai', {
+      models: [{
+        id: 'm',
+        capabilities: { effort: ['minimal', 'low', 'medium', 'high', 'xhigh'], thinking: ['enabled'], thinkingStyle: 'adaptive' },
+      }],
+    })
+    const sent = mapped(profile, { reasoningEffort: 'xhigh' as never })
+    expect(sent).toMatchObject({ effort: 'xhigh', thinking: 'enabled' })
   })
 
   it('omits tools for a model that declared none', () => {

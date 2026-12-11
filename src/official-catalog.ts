@@ -23,6 +23,9 @@ const OFFICIAL_APIS: Readonly<Record<string, InterfaceType>> = {
   'openai-completions': 'openai-chat-completions',
   'openai-responses': 'openai-responses',
   'anthropic-messages': 'anthropic-messages',
+  // The official files spell Gemini's native wire the way the harness's Models
+  // page does, which is also this adapter's own spelling.
+  'google-generative-ai': 'google-generative-ai',
 }
 
 /** Official model types this adapter serves; every other type is reported. */

@@ -49,7 +49,7 @@ export type ServiceLiteKey =
   | 'reasoningCount' | 'toolsOff' | 'capabilitiesMissingShort' | 'editModel' | 'useRecommended'
   | 'recommendedCapabilities' | 'noRecommendation'
   | 'reasoningContent' | 'tools' | 'responsesEncryptedReplay'
-  | 'advancedTitle' | 'advancedHint' | 'protocolAnthropic' | 'protocolChat' | 'protocolResponses'
+  | 'advancedTitle' | 'advancedHint' | 'protocolAnthropic' | 'protocolChat' | 'protocolResponses' | 'protocolGemini'
   | 'protocolRequired' | 'baseURLInvalid' | 'credentialConflict' | 'promptCachingProtocol' | 'includeUsageProtocol'
   | 'maxConcurrentInvalid' | 'idleTimeoutInvalid' | 'defaultContextInvalid' | 'defaultMaxTokensInvalid'
   | 'modelIdRequired' | 'modelDuplicate' | 'modelContextInvalid' | 'modelMaxTokensInvalid'
@@ -246,6 +246,7 @@ export const en: Record<ServiceLiteKey, string> = {
   protocolAnthropic: 'Anthropic Messages',
   protocolChat: 'OpenAI chat completions',
   protocolResponses: 'OpenAI Responses',
+  protocolGemini: 'Google Gemini (generateContent)',
   protocolRequired: 'A wire protocol is required.',
   baseURLInvalid: 'The endpoint must be an http(s) URL.',
   credentialConflict: 'Name either a credential reference or an inline key, not both.',
@@ -486,6 +487,7 @@ export const zh: Record<ServiceLiteKey, string> = {
   protocolAnthropic: 'Anthropic Messages',
   protocolChat: 'OpenAI chat completions',
   protocolResponses: 'OpenAI Responses',
+  protocolGemini: 'Google Gemini（generateContent）',
   protocolRequired: '必须指定线协议。',
   baseURLInvalid: '端点必须是 http(s) URL。',
   credentialConflict: '凭据引用与内联密钥只能二选一。',

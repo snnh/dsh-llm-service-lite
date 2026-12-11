@@ -722,10 +722,13 @@ export function splitList(text: string): string[] {
 }
 
 /** The protocol label key the page translates an interface type with. */
-export function protocolLabelKey(protocol: InterfaceType | undefined): 'protocolAnthropic' | 'protocolResponses' | 'protocolChat' {
+export function protocolLabelKey(
+  protocol: InterfaceType | undefined,
+): 'protocolAnthropic' | 'protocolResponses' | 'protocolGemini' | 'protocolChat' {
   switch (protocol) {
     case 'anthropic-messages': return 'protocolAnthropic'
     case 'openai-responses': return 'protocolResponses'
+    case 'google-generative-ai': return 'protocolGemini'
     default: return 'protocolChat'
   }
 }

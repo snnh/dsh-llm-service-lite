@@ -30,6 +30,7 @@ import {
   parseExtraBody,
   routeIdProblem,
   presetProfile,
+  protocolLabelKey,
   spellExtraBody,
   splitList,
   toggleListValue,
@@ -151,6 +152,16 @@ describe('validateConfig', () => {
       .toEqual(['promptCachingProtocol', 'includeUsageProtocol'])
     expect(problemKeys({ interfaceType: 'anthropic-messages', promptCaching: true })).toEqual([])
     expect(problemKeys({ interfaceType: CHAT, includeUsage: true })).toEqual([])
+    // Gemini's wire carries neither switch: implicit caching reports itself, and
+    // usage is always in the response.
+    expect(problemKeys({ interfaceType: 'google-generative-ai', promptCaching: true, includeUsage: true }))
+      .toEqual(['promptCachingProtocol', 'includeUsageProtocol'])
+    expect(problemKeys({ interfaceType: 'google-generative-ai' })).toEqual([])
+  })
+
+  it('accepts the Gemini protocol the page offers', () => {
+    expect(protocolLabelKey('google-generative-ai')).toBe('protocolGemini')
+    expect(protocolLabelKey('anthropic-messages')).toBe('protocolAnthropic')
   })
 
   it('refuses invalid route-level numbers', () => {

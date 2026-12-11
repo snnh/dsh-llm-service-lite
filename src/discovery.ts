@@ -17,8 +17,8 @@
  */
 
 import { attributionHeaders, LlmError, type LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
-import { createLLM } from '@snnh/llm-api'
-import { INTERFACE_TYPES, type ServedInterfaceType } from './config.ts'
+import { createLLM, type InterfaceType as LibraryInterfaceType } from '@snnh/llm-api'
+import { INTERFACE_TYPES, LIBRARY_INTERFACE_TYPES, type ServedInterfaceType } from './config.ts'
 import { translateFailure } from './failure.ts'
 import { LLM_API_FAMILY } from './runtime.ts'
 
@@ -71,6 +71,10 @@ export async function discoverEndpointModels(
   options: DiscoverEndpointModelsOptions = {},
 ): Promise<readonly LlmDiscoveredModel[]> {
   const interfaceType = interfaceTypeOf(options.api)
+  // The library names Gemini's wire differently; the draft translates the
+  // protocol exactly as a request path does, so discovery finds the same
+  // endpoint the route would call.
+  const libraryInterfaceType: LibraryInterfaceType = LIBRARY_INTERFACE_TYPES[interfaceType]
   // Building the draft is the first place a configuration can be refused, so it
   // is inside the same translation the request gets: a provider id the library
   // will not accept is this plugin's `INVALID_CONFIG`, not a bare library error.
@@ -80,7 +84,7 @@ export async function discoverEndpointModels(
       version: 1,
       providers: [{
         id: DRAFT_PROVIDER,
-        interfaceType,
+        interfaceType: libraryInterfaceType,
         baseUrl: baseURL,
         // Attribution is part of the harness contract for every provider
         // request, and the draft's own headers may override it.

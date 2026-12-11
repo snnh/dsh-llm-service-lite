@@ -35,6 +35,7 @@ export const PROTOCOL_OPTIONS: readonly { value: InterfaceType; label: ServiceLi
   { value: 'openai-chat-completions', label: 'protocolChat' },
   { value: 'anthropic-messages', label: 'protocolAnthropic' },
   { value: 'openai-responses', label: 'protocolResponses' },
+  { value: 'google-generative-ai', label: 'protocolGemini' },
 ]
 
 /** Props one provider's field editor receives. */

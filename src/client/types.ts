@@ -30,8 +30,20 @@ export const LOCALE_NS = 'settings.llm-service-lite'
 /** `plugins.row.config` key: `<package name>#<row id>`. */
 export const ROW_CONFIG_KEY = `${PACKAGE_NAME}#${ROW_ID}`
 
-/** Wire protocols this adapter serves. */
-export const INTERFACE_TYPES = ['openai-chat-completions', 'anthropic-messages', 'openai-responses'] as const
+/**
+ * Wire protocols this adapter serves, in the Host's own spelling.
+ *
+ * The list is repeated here rather than imported: the Host's copy lives beside
+ * the configuration schema, which pulls the schema library into whatever bundle
+ * imports it, and a browser half needs none of that. A test asserts the two
+ * lists stay identical.
+ */
+export const INTERFACE_TYPES = [
+  'openai-chat-completions',
+  'anthropic-messages',
+  'openai-responses',
+  'google-generative-ai',
+] as const
 /** One wire protocol this page can declare. */
 export type InterfaceType = (typeof INTERFACE_TYPES)[number]
 

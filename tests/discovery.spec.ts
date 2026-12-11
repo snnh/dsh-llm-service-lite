@@ -152,11 +152,33 @@ describe('draft interrogation', () => {
     expect(upstream.requests[0]?.headers['user-agent']).toMatch(/deepseek-harness\//u)
   })
 
+  it('interrogates a Gemini route with its own credential spelling and listing shape', async () => {
+    const upstream = await serving(response => json(response, {
+      models: [{
+        name: 'models/gemini-4',
+        displayName: 'Gemini 3 Pro',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+      }],
+    }))
+    await expect(discoverEndpointModels(upstream.url, 'goog-key', undefined, { api: 'google-generative-ai' }))
+      .resolves.toEqual([{
+        id: 'gemini-4',
+        name: 'models/gemini-4',
+        contextWindow: 1048576,
+        maxTokens: 65536,
+      }])
+    expect(upstream.requests[0]?.path).toBe('/models')
+    expect(upstream.requests[0]?.headers['x-goog-api-key']).toBe('goog-key')
+  })
+
   it('refuses a protocol whose listing this plugin does not carry', async () => {
+    // The library's own name for Gemini is not this adapter's spelling: a draft
+    // naming it is refused with the names a profile may use.
     await expect(discoverEndpointModels('http://127.0.0.1:1', undefined, undefined, { api: 'gemini-generate-content' }))
       .rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(discoverEndpointModels('http://127.0.0.1:1', undefined, undefined, { api: 'gemini-generate-content' }))
-      .rejects.toThrow(/openai-chat-completions/u)
+      .rejects.toThrow(/google-generative-ai/u)
   })
 
   it('reports a rejected interrogation in the harness vocabulary', async () => {

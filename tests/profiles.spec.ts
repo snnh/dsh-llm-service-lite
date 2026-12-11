@@ -87,6 +87,11 @@ describe('profile resolution', () => {
     expect(profile.displayName).toBe('Acme')
   })
 
+  it('defaults a Gemini route to the native generateContent endpoint', () => {
+    const profile = resolved({ interfaceType: 'google-generative-ai', baseURL: undefined })
+    expect(profile.baseURL).toBe('https://generativelanguage.googleapis.com/v1beta')
+  })
+
   it('keeps a disabled route addressable without registering it', () => {
     const profiles = resolveProfiles(configured({ enabled: false, models: [{ id: 'm' }] }))
     expect(serviceableRoutes(profiles)).toEqual([])

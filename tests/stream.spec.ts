@@ -76,11 +76,45 @@ describe('block lifecycle', () => {
       type: 'finish',
       replayState: {
         blocks: [
-          { thinking: { text: 'think', signature: 'sig', blocks: [{ type: 'thinking', text: 'think', signature: 'sig' }] } },
+          {
+            kind: 'reasoning',
+            thinking: { text: 'think', signature: 'sig', blocks: [{ type: 'thinking', text: 'think', signature: 'sig' }] },
+          },
           null,
         ],
       },
     })
+  })
+
+  it('keeps the signature Gemini put on an answer', async () => {
+    const chunks = await collect([
+      { type: 'text_delta', text: 'signed' },
+      { type: 'text_end', text: 'signed', signature: 'sig-text' },
+      { type: 'done', stopReason: 'end_turn' },
+    ])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      replayState: { blocks: [{ kind: 'text', signature: 'sig-text' }] },
+    })
+  })
+
+  it('keeps the signature and call id Gemini bound to a tool call', async () => {
+    const chunks = await collect([
+      { type: 'tool_call', id: 'gem-1', name: 'shell', input: { cmd: 'ls' }, signature: 'sig-call', providerId: 'gem-1' },
+      { type: 'done', stopReason: 'tool_use' },
+    ])
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      replayState: { blocks: [{ kind: 'tool-call', signature: 'sig-call', providerId: 'gem-1' }] },
+    })
+  })
+
+  it('records nothing for a call the endpoint did not sign', async () => {
+    const chunks = await collect([
+      { type: 'tool_call', id: 'call_a', name: 'shell', input: { cmd: 'ls' } },
+      { type: 'done', stopReason: 'tool_use' },
+    ])
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', replayState: { blocks: [null] } })
   })
 
   it('assembles a tool call from deltas and closes it on the whole-value event', async () => {

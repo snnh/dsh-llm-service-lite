@@ -42,6 +42,8 @@ describe('official catalog conversion', () => {
     expect(responses.profile.interfaceType).toBe('openai-responses')
     const messages = convertOfficialProvider(official({ 'chat:m': { id: 'm', api: 'anthropic-messages' } }, 'anthropic-messages'), 'route')
     expect(messages.profile.interfaceType).toBe('anthropic-messages')
+    const gemini = convertOfficialProvider(official({ 'chat:m': { id: 'm', api: 'google-generative-ai' } }, 'google-generative-ai'), 'route')
+    expect(gemini.profile.interfaceType).toBe('google-generative-ai')
     expect(() => convertOfficialProvider(official({ 'chat:m': { id: 'm', api: 'mistral-conversations' } }, 'mistral-conversations'), 'route'))
       .toThrow(/names api "mistral-conversations"/)
   })

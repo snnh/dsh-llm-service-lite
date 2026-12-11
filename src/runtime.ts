@@ -24,6 +24,7 @@
 import { attributionHeaders, LlmError } from '@deepseek-ai/dsh-llm'
 import { createLLM } from '@snnh/llm-api'
 import type { Capabilities, LLM, LLMConfig, ModelConfig, ProviderConfig } from '@snnh/llm-api'
+import { LIBRARY_INTERFACE_TYPES } from './config.ts'
 import { anthropicMaxTokensOf } from './model-defaults.ts'
 import type { ResolvedOwcModel, ResolvedOwcProviderProfile } from './profiles.ts'
 
@@ -48,7 +49,11 @@ function capabilitiesOf(
     modalities: [...model.modalities],
     tools: model.tools,
     effort: [...model.effort],
-    thinking: [...model.thinking],
+    // A model that declares no thinking *modes* states nothing about the
+    // switch, so the library is not told it accepts none: an empty list would
+    // make every effort-bearing request fail the mode check, and an effort
+    // level is itself the reason the request carries one.
+    ...model.thinking.length === 0 ? {} : { thinking: [...model.thinking] },
     ...model.thinkingStyle === undefined ? {} : { thinkingStyle: model.thinkingStyle },
     reasoningContent: model.replayReasoning,
     responsesEncryptedReplay: model.encryptedReplay,
@@ -163,7 +168,10 @@ function headersOf(profile: ResolvedOwcProviderProfile, apiKey: string | undefin
 export function llmApiConfigOf(profile: ResolvedOwcProviderProfile, apiKey: string | undefined): LLMConfig {
   const provider: ProviderConfig = {
     id: profile.provider,
-    interfaceType: profile.interfaceType,
+    // The vocabulary this adapter publishes and the vocabulary the library
+    // reads differ for Gemini; the mapping beside `INTERFACE_TYPES` is the one
+    // place that difference is stated.
+    interfaceType: LIBRARY_INTERFACE_TYPES[profile.interfaceType],
     displayName: profile.displayName,
     baseUrl: profile.baseURL,
     headers: headersOf(profile, apiKey),

@@ -22,17 +22,44 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import { RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+import type { InterfaceType as LibraryInterfaceType } from '@snnh/llm-api'
 
 /**
  * Wire protocols a provider profile may name, spelled the way OWC spells
  * them. `openai-chat-completions` is the broadest by far: DeepSeek, Qwen,
  * GLM, Kimi, and every self-hosted vLLM or SGLang server speak it, which is
  * why it is the default a configuration surface should offer first.
+ *
+ * `google-generative-ai` is Gemini's own `generateContent` wire, spelled the
+ * way the harness names it on its Models page so one vocabulary covers both
+ * surfaces. It is not the vendor's OpenAI-compatible mount: that endpoint is
+ * an `openai-chat-completions` route, and this protocol is the native one that
+ * carries thought signatures, thinking levels, and video parts.
  */
-export const INTERFACE_TYPES = ['openai-chat-completions', 'anthropic-messages', 'openai-responses'] as const
+export const INTERFACE_TYPES = [
+  'openai-chat-completions',
+  'anthropic-messages',
+  'openai-responses',
+  'google-generative-ai',
+] as const
 
 /** One wire protocol name from {@link INTERFACE_TYPES}. */
 export type InterfaceType = (typeof INTERFACE_TYPES)[number]
+
+/**
+ * The name `@snnh/llm-api` uses for each protocol this adapter serves.
+ *
+ * The two vocabularies differ in exactly one place: the library calls Gemini's
+ * wire `gemini-generate-content`, while this adapter spells it the way the
+ * harness does. The mapping lives beside the vocabulary so a request path and a
+ * discovery draft translate a protocol the same way.
+ */
+export const LIBRARY_INTERFACE_TYPES: Readonly<Record<InterfaceType, LibraryInterfaceType>> = {
+  'openai-chat-completions': 'openai-chat-completions',
+  'anthropic-messages': 'anthropic-messages',
+  'openai-responses': 'openai-responses',
+  'google-generative-ai': 'gemini-generate-content',
+}
 
 /**
  * The protocols this adapter's transports implement. Every declared protocol
@@ -50,6 +77,10 @@ export type ServedInterfaceType = InterfaceType
  * The level id is also its wire spelling for `openai-chat-completions`: OWC
  * sends exactly the level the user picked, so a gateway with its own
  * vocabulary declares that vocabulary as its levels.
+ *
+ * A Gemini model declares the five levels its `thinkingLevel` accepts —
+ * `minimal` through `xhigh` — and nothing wider: the endpoint refuses a level
+ * outside that ladder.
  */
 export const EFFORT_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 
@@ -73,6 +104,11 @@ export type ThinkingMode = (typeof THINKING_MODES)[number]
  * unset style — sends only the effort level. The explicit spelling of "no
  * switch" exists so an OWC-format document carries over without editing: it
  * declares the same behaviour the omitted style already gives.
+ *
+ * A Gemini model declares `adaptive`, which is what carries an effort as the
+ * wire's `thinkingLevel` and asks for thought summaries; `fixed` sends the
+ * request without an effort and keeps thoughts on, and `effort_only` sends the
+ * level with no switch at all, which is what a model that always thinks wants.
  */
 export const THINKING_STYLES = ['thinking', 'fixed', 'enable_thinking', 'effort_only'] as const
 
