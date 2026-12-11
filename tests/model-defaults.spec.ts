@@ -245,6 +245,49 @@ describe('model family defaults', () => {
   })
 })
 
+describe('the library preset layer', () => {
+  it('answers for a family this repository has not researched', () => {
+    // Gemini has no hand-written entry; the library's preset publishes one.
+    expect(modelDefaultRuleOf('gemini-4-argon')).toMatchObject({
+      family: 'gemini-4',
+      contextWindow: 1_048_576,
+      maxTokens: 65_536,
+      modalities: ['text', 'image', 'video'],
+    })
+  })
+
+  it('reads a prefix the way the library reads it', () => {
+    expect(familyOf('gemini-3.8-flash')).toBe('gemini-3.8')
+    expect(familyOf('Gemini-4')).toBe('gemini-4')
+  })
+
+  it('never speaks over a family this repository researched itself', () => {
+    const rule = modelDefaultRuleOf('deepseek-v4-pro')
+    expect(rule?.family).toBe('deepseek-v4')
+    // The hand table's own note, not the preset's.
+    expect(rule?.note).not.toContain('mainstream-2026-12')
+  })
+
+  it('carries capacities and modalities, never a wire spelling', () => {
+    const rule = modelDefaultRuleOf('gemini-4')
+    // The preset spells thinking knobs for the wire its provider speaks; a
+    // route of this adapter's own may speak a different one.
+    expect(rule).not.toHaveProperty('effort')
+    expect(rule).not.toHaveProperty('thinking')
+    expect(rule).not.toHaveProperty('thinkingStyle')
+    expect(rule?.note).toContain('mainstream-2026-12')
+  })
+
+  it('states the preset as a profile could save it', () => {
+    expect(declaredDefaultsOf('gemini-4', 'google-generative-ai')).toMatchObject({
+      contextWindow: 1_048_576,
+      maxTokens: 65_536,
+      capabilities: { modalities: ['text', 'image', 'video'] },
+      defaults: {},
+    })
+  })
+})
+
 describe('declared defaults for a configuration surface', () => {
   it('spells a family as a profile could state it', () => {
     expect(declaredDefaultsOf('deepseek-v4-flash')).toMatchObject({

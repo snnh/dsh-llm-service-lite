@@ -29,11 +29,21 @@
  * top-down against the lowercased model id and the first hit wins, so a
  * specific rule must precede the general rule of its family.
  *
+ * Below the hand-written table sits the library's own one. `@snnh/llm-api`
+ * ships a preset describing the mainstream families it is configured with, and
+ * `build/generate-family-defaults.mjs` reduces it into
+ * {@link LIBRARY_FAMILY_DEFAULTS} — a committed, regenerable table rather than
+ * a second copy that drifts. That layer answers only for what this file has no
+ * entry for, and carries only protocol-neutral facts (context, output, input
+ * modalities): the preset spells thinking knobs for the wire its provider
+ * speaks, and lists the same model under several.
+ *
  * @module dsh-llm-service-lite/model-defaults
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { EffortLevel, Modality, ThinkingMode, ThinkingStyle } from './config.ts'
+import { LIBRARY_FAMILY_DEFAULTS, LIBRARY_PRESET_CHECKED, LIBRARY_PRESET_SOURCE } from './model-defaults.generated.ts'
 
 /**
  * One model's declarations in the vocabulary a configuration surface writes
@@ -710,14 +720,58 @@ function idSpellingsOf(modelId: string): string[] {
   return spellings
 }
 
+/** What one generated entry says, in the note a configuration surface shows. */
+const LIBRARY_NOTE = `${LIBRARY_PRESET_SOURCE} (checked ${LIBRARY_PRESET_CHECKED});`
+  + ' context, output, and input modalities only'
+
+/** `RegExp` metacharacters, so a prefix pattern is read as the literal id prefix it is. */
+const REGEXP_METACHARACTERS = /[.*+?^${}()|[\]\\]/gu
+
+/**
+ * One pattern of the library's preset, as the rule table's own spelling.
+ *
+ * The library's reading is the one this reproduces: a pattern that starts with
+ * `^` or ends with `$` is a regular expression, and every other pattern is a
+ * model-id prefix. Model ids are compared lowercased, so the prefix is too.
+ * @param pattern - one `match` entry of the preset.
+ * @returns the pattern as a rule matcher.
+ */
+function matcherOf(pattern: string): RegExp {
+  return pattern.startsWith('^') || pattern.endsWith('$')
+    ? new RegExp(pattern, 'iu')
+    : new RegExp(`^${pattern.toLowerCase().replaceAll(REGEXP_METACHARACTERS, '\\$&')}`, 'u')
+}
+
+/**
+ * The library's preset as rules, reduced to the facts this adapter carries.
+ *
+ * Nothing wire-specific crosses over: the preset states thinking knobs for the
+ * provider it declares, not for this adapter's route, and those declarations
+ * stay with the hand-written table.
+ */
+const LIBRARY_RULES: readonly ModelDefaultRule[] = LIBRARY_FAMILY_DEFAULTS.map(entry => ({
+  family: entry.family,
+  match: entry.match.map(matcherOf),
+  ...entry.contextWindow === undefined ? {} : { contextWindow: entry.contextWindow },
+  ...entry.maxTokens === undefined ? {} : { maxTokens: entry.maxTokens },
+  ...entry.modalities === undefined || entry.modalities.length === 0 ? {} : { modalities: entry.modalities },
+  note: LIBRARY_NOTE,
+}))
+
+/**
+ * Both layers in the order they are consulted: what this repository researched
+ * first, then what the library's preset publishes for everything else.
+ */
+const RULES: readonly ModelDefaultRule[] = [...MODEL_DEFAULT_RULES, ...LIBRARY_RULES]
+
 /**
  * The rule that speaks for one model, or nothing when no family matches.
  * @param modelId - the model id as the profile spells it, in any provider naming.
- * @returns the first matching rule in table order.
+ * @returns the first matching rule: this repository's research, then the library's preset.
  */
 export function modelDefaultRuleOf(modelId: string): ModelDefaultRule | undefined {
   const spellings = idSpellingsOf(modelId)
-  return MODEL_DEFAULT_RULES.find(rule => rule.match.some(pattern => spellings.some(id => pattern.test(id))))
+  return RULES.find(rule => rule.match.some(pattern => spellings.some(id => pattern.test(id))))
 }
 
 /**

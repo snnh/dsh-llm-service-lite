@@ -30,4 +30,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      # The family table is generated from the library's preset; a difference
+      # means the committed copy no longer matches the library it cites.
+      - run: node build/generate-family-defaults.mjs --check
       - run: pnpm run build

@@ -7,7 +7,7 @@ package's own patch releases are independent.
 ## 0.4.0 — 2026-12-11
 
 Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`
-`4.2.0-alpha.3` (tests: 25 files / 368 cases). A new wire, and the replay
+`4.2.0-alpha.3` (tests: 25 files / 373 cases). A new wire, and the replay
 metadata that wire needs.
 
 ### Added
@@ -27,6 +27,15 @@ metadata that wire needs.
   carries a signature travels back as content parts rather than a joined
   string. A version-1 envelope from an older session still replays its
   reasoning.
+- **Family facts now come from the library where it publishes them.**
+  `@snnh/llm-api` ships a preset describing the families it is configured with;
+  `build/generate-family-defaults.mjs` reduces it into
+  `src/model-defaults.generated.ts`, a committed table CI re-generates and
+  compares on every run. It sits below the hand-written table — this
+  repository's research still wins — and carries only protocol-neutral facts
+  (context window, output cap, input modalities), because the preset spells
+  thinking knobs for the wire its provider speaks and lists one model under
+  several. A Gemini model therefore needs no capacity of its own.
 - **A Gemini route is discoverable.** The endpoint interrogation reads
   `GET {baseURL}/models` with `x-goog-api-key`, strips the `models/` prefix from
   the ids it lists, and keeps `inputTokenLimit`/`outputTokenLimit` as the

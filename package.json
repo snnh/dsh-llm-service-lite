@@ -77,6 +77,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rm -rf lib tsconfig.tsbuildinfo",
+    "generate:defaults": "node build/generate-family-defaults.mjs",
     "prepare": "pnpm run build",
     "typecheck:tests": "tsc -p tsconfig.test.json",
     "check": "pnpm run typecheck && pnpm run typecheck:tests && pnpm test"
@@ -131,6 +132,7 @@
     "rolldown": "^1.2.13",
     "tsdown": "^0.22.2",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "yaml": "^2.9.1"
   }
 }

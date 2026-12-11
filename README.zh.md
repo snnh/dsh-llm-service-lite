@@ -324,7 +324,11 @@ providers:
 
 模型条目的 `capabilities` 是对端点的声明，不是猜测：没写的就不声明，写下的要么被履行、要么在声明处被按名拒绝——绝不"接受却无人在用"。`effort` 列出可选的推理档位，其值即线上拼写，因此自有词汇表的网关直接声明自己的词汇。`thinking` 列出可接受的思考模式（`enabled`、`disabled`、`adaptive`）。`thinkingStyle` 说明端点如何表达这个开关：`thinking: { type: … }`、顶层 `enable_thinking` 布尔值、始终思考的 `fixed`，或 `effort_only`——"只收档位、没有开关"的显式写法，与省略样式发出的是同一个请求。Gemini 模型声明 `adaptive`：它把选中的档位作为线上的 `thinkingLevel` 发出，并要求返回思考摘要——带签名的答案或调用正是由此而来。`reasoningContent` 声明端点会以 `reasoning_content` 返回思考，这正是后续请求得以回带既有思考的依据。`replayReasoning` 决定这份既有思考是否真的发回：缺省交给模型家族（见下），`true` 表示发回；后续轮次缺它就被拒绝的家族，不允许关闭。`tools` 声明是否允许发送工具声明：关闭的模型收到的请求里没有工具列表，而不是一份会被端点拒绝的清单。`modalities` 声明端点接受哪些输入——`text`、`image`、`video`。其中 `image` 已被承载：保留的图片按模型声明的像素预算（或源尺寸）从附件提供方读取，按模型的字节目标重新编码，并以 base64 内联内容部分发出，具体拼写由线协议自己决定；已被会话卸载的图片则贡献它的占位文本。整条路由累计的请求由 `imageRequestMaxBytes`、`imageRequestMaxImages`、`imageOffloadByteQuantum` 与 `imageOffloadCountQuantum` 约束；超预算的请求以 `IMAGE_OFFLOAD_REQUIRED` 失败并给出必须卸载的最旧图片数量，而不是静默丢弃图片。`video` 被接受并以文件承载：一次视频出现以任何文件都会贡献的句柄文本抵达模型，原生部件要等 harness 自己的视频内容块。`responsesEncryptedReplay` 让 Responses 线索要 `reasoning.encrypted_content`，该库会在下一回合把对应的 reasoning item 原样交回。`systemPromptUpdate` 与 `toolUpdate` 声明 Messages 端点可以被要求的两种"会话中途读取"：把最新的 system 消息读作完整的生效提示词，以及把一次工具变更读作对声明列表中已有工具的启用或停用。声明其中任意一条，harness 才会把 `tool-addition` 与 `tool-removal` 块交给这条路由，而不是每回合重述提示词与工具列表；被推迟的工具，其声明随之带上 `defer_loading`。两条声明在除 Messages 之外的每条线上都会被拒绝——本插件承载的传输里，只有 Messages 有可供读取的中途 `system` 部件。`imageTokens` 声明端点自己的视觉 token 计价——扁平像素网格用 `{ kind: area, per: 750 }`，底价加逐方形瓦片计价用 `{ kind: tiles, tile: 512, base: 85, perTile: 170 }`——token meter 正是据此为含图片的上下文计价；未声明该字段的路由保留 meter 自己的结构化启发式，而不是本适配器臆造的数值。
 
-**家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。Gemini 目前没有条目：Gemini 档案自己声明容量，上面示例里的数字取自该库自带 preset 对该家族公布的值（`presets/mainstream-2026-12.config.yaml`，核对日期 2026-12-05），这里没有臆造。
+**家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。
+
+这张表下面还压着库自己的那张。`@snnh/llm-api` 自带一份描述其所配置家族的 preset，`build/generate-family-defaults.mjs` 把它约简成 `src/model-defaults.generated.ts`——一份提交进仓库、可再生的表，而不是会各自漂移的第二份拷贝；`pnpm run generate:defaults` 重写它，CI 重跑生成器并在任何差异处失败。这一层只回答手写表没有条目的模型，且只承载与线协议无关的事实：上下文窗口、输出上限、可接受的输入模态。preset 里的思考档位与开关写法留在原处——那是按它自己 provider 的线协议拼写的，同一个模型在它那里出现在多条线上，而它的档位里还有本适配器词汇表没有的取值。
+
+因此 Gemini 模型不必自己写容量：`gemini-4` 会解析到 preset 公布的数字，也就是上面示例里显式写出的那些。两层之上，档案永远优先。
 
 模型条目的 `defaults` 声明该端点在调用方未给值时所希望的请求参数：`temperature`、`topP`、`topK` 与 `maxTokens`。每个值只在调用方自己没写时才会写出，因此默认值永远不会覆盖显式选择；`topK` 在 `openai-responses` 上被拒绝（那条协议没有 top-k 字段），其余三条线都承载；`defaults.maxTokens` 是未声明输出上限的调用方拿到的值。模型自己的 `maxTokens` 是能力而不是请求默认，三条线协议对输出上限的处理各不相同：`chat-completions` 仅在调用方（或声明的 `defaults.maxTokens`）给出上限时才发送 `max_tokens`，因此自己设有默认上限的端点会保留它；`anthropic-messages` 强制每个请求都带该字段，取值顺序是调用方的值 → `defaults.maxTokens` → 家族文档化的上限；`openai-responses` 同样总是发送 `max_output_tokens`：本适配器把模型的能力值声明为该路由的默认上限，取值顺序是调用方的值 → `defaults.maxTokens`；`google-generative-ai` 只在调用方或声明的 `defaults.maxTokens` 给出上限时才写 `generationConfig.maxOutputTokens`，与 chat 线一样把端点自己的默认上限留给端点。
 
@@ -381,6 +385,7 @@ providers:
 | `src/config.ts` | 配置 schema 与档案词汇表 |
 | `src/profiles.ts` | 校验档案并物化为路由事实 |
 | `src/model-defaults.ts` | 已核对的家族表：各主流模型家族文档化了什么 |
+| `src/model-defaults.generated.ts` | 库自带 preset 约简后、本适配器实际承载的那部分事实 |
 | `src/official-catalog.ts` | 把官方服务商文件转换成本适配器的词汇 |
 | `src/models.ts` | 把模型事实投影到服务缝的模型词汇 |
 | `src/adapter.ts` | 适配器：按路由快照、准入、空闲看门狗、派发 |
@@ -474,11 +479,12 @@ pnpm run typecheck        # tsc -b：src -> lib/types
 pnpm run typecheck:tests  # tsconfig.test.json：src + tests，不产出
 pnpm run check            # typecheck、typecheck:tests 与测试套件
 pnpm test                 # vitest，tests/**/*.spec.ts
+pnpm run generate:defaults # 从库的 preset 重写家族表
 pnpm run build            # 先清空 lib，再类型检查、打 host 包，最后打浏览器包
 ```
 
 `tsconfig.test.json` 负责类型检查测试；随包发布的 `tsconfig.json` 不包含它们。CI 在 Node 24 上运行
-`pnpm run check` 与构建。本包是纯 ESM，且只打包自己的代码：所有 harness 包保持外部依赖，因为加载本插件的
+`pnpm run check`、家族表漂移检查与构建。本包是纯 ESM，且只打包自己的代码：所有 harness 包保持外部依赖，因为加载本插件的
 profile 本就持有它们唯一的运行时拷贝。`build/client-bundle.mjs` 把产出的浏览器半边包装成客户端模块系统的
 工厂格式（`lib/client.js`，即 `./client` 导出的目标），把 React 与共享 UI 包留给页面冻结的模块表。
 
