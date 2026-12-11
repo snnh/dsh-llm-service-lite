@@ -4,6 +4,39 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.3.4 — 2026-12-11
+
+Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`
+`4.2.0-alpha.3` (tests: 25 files / 353 cases). The alpha.4 line ships no
+migration guide — the harness's upgrade notes still end at `0.2.3-alpha.3` — and
+none of what it did change reaches the seams this plugin drives, so the pins move
+and no source file does.
+
+### Changed
+
+- **Harness `0.2.3-alpha.4`.** `cordis` moves to `4.2.0-alpha.3`, the loader to
+  `1.2.0-alpha.3`, and `schemastery` to `3.20.0-alpha.3`; every harness package
+  it pins moves with them.
+- **A dispatch now finishes before it reports.** `cordis` runs every `emit`
+  listener even when one throws, reports those failures together as one
+  `AggregateError`, logs a rejected promise a listener returns, and skips a hook
+  unregistered during the same dispatch. This package registers listeners and
+  emits none of its own, so the change only makes its teardown safer: a listener
+  disposed mid-dispatch is no longer called after its teardown.
+
+### Not adopted
+
+- **`errorMessage()` in `@deepseek-ai/dsh-error`.** The line adds one renderer for
+  any thrown value, from `Error` to a cancellation reason object. This plugin
+  reads failures through the harness's typed `LLMError` codes, which already
+  carry the text a surface shows, so it declares the package as a peer without
+  importing it — as before.
+- **Gemini's fifth reasoning level.** `xhigh` joins the levels the harness's own
+  Gemini route offers. This adapter's profile schema admits only the
+  chat-completions, Messages, and Responses protocols, so a profile naming
+  `google-generative-ai` is refused while that profile is validated, and the
+  level list offered here is unchanged.
+
 ## 0.3.3 — 2026-12-06
 
 Verified against DeepSeek Harness `0.2.3-alpha.3` with `@deepseek-ai/cordis`
