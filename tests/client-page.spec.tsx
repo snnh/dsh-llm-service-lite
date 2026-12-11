@@ -100,6 +100,20 @@ describe('ServiceLitePage', () => {
     expect(html).toContain('providersTitle')
   })
 
+  it('renders one stylesheet for the whole page, however many cards it shows', () => {
+    // The sheet is ~15 kB of rules; a copy per card would re-parse it for every
+    // provider on the page and again for every field group inside one.
+    const config: ClientConfig = {
+      providers: {
+        alpha: { interfaceType: 'openai-chat-completions', models: [{ id: 'a' }] },
+        beta: { interfaceType: 'openai-chat-completions', models: [{ id: 'b' }] },
+        gamma: { interfaceType: 'openai-chat-completions', models: [{ id: 'c' }] },
+      },
+    }
+    const html = render(pageState({ draft: config }), 'page')
+    expect(html.match(/<style>/gu) ?? []).toHaveLength(1)
+  })
+
   it('lists a validation problem with its path and message before a save', () => {
     const html = render(pageState({
       invalid: true,

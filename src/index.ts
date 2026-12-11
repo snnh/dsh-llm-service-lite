@@ -60,7 +60,7 @@ import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { OwcProfilesAdapter } from './adapter.ts'
 import { assertUsableApiKey } from './api-key.ts'
 import { Config, type Options, type OwcProviderProfile } from './config.ts'
-import { discoverEndpointModels, type DiscoverEndpointModelsOptions } from './discovery.ts'
+import { discoverEndpointModels, sameEndpoint, type DiscoverEndpointModelsOptions } from './discovery.ts'
 import { declaredDefaultsOf, type ModelDefaultsSeam } from './model-defaults.ts'
 import { ConcurrencyLimiter } from './limiter.ts'
 import { LlmApiRuntime } from './runtime.ts'
@@ -92,7 +92,7 @@ export { resolveProfiles, modelOf } from './profiles.ts'
 export type { ResolvedOwcModel, ResolvedOwcProviderProfile } from './profiles.ts'
 export { convertOfficialProvider } from './official-catalog.ts'
 export type { OfficialCatalogConversion, OfficialCatalogProfile } from './official-catalog.ts'
-export { discoverEndpointModels } from './discovery.ts'
+export { discoverEndpointModels, sameEndpoint } from './discovery.ts'
 export type { DiscoverEndpointModelsOptions } from './discovery.ts'
 export { assertUsableApiKey, normalizeApiKey } from './api-key.ts'
 export type { ApiKeyUse } from './api-key.ts'
@@ -329,11 +329,15 @@ export function apply(ctx: Context, config: Config): void {
   // remote, and this adapter then keeps its table to the request path, where
   // the same defaults still fill the fields a profile left open.
   const defaultsSeam = ctx.llm as typeof ctx.llm & ModelDefaultsSeam
-  defaultsSeam.registerModelDefaults?.(settingsNs, request => Promise.resolve(
+  const disposeDefaults = defaultsSeam.registerModelDefaults?.(settingsNs, request => Promise.resolve(
     request.models.flatMap((id) => {
       const declared = declaredDefaultsOf(id, request.api)
       return declared === undefined ? [] : [declared]
     })))
+  // The registries this adapter uses dispose through the plugin's fiber; this
+  // seam is an optional one that may be a plain registration on another host,
+  // so its own disposer is kept with the rest of the plugin's effects.
+  if (disposeDefaults !== undefined) ctx.effect(() => disposeDefaults)
 
   ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => {
     const stored = request.provider === undefined ? undefined : profiles().get(request.provider)
@@ -345,10 +349,17 @@ export function apply(ctx: Context, config: Config): void {
     if (baseURL === undefined) {
       throw new LlmError('llm-service-lite: model discovery needs a baseURL', 'INVALID_CONFIG')
     }
+    // What the route stored belongs to the endpoint the route declares. A draft
+    // that names a different one is pointed at a host this deployment never
+    // described, so neither the route's headers nor its credential travel with
+    // it: an edit must not be able to redirect a stored secret, and the page
+    // already offers a one-shot key for trying an endpoint it has never saved.
+    const sameRoute = stored !== undefined
+      && (request.baseURL === undefined || sameEndpoint(request.baseURL, stored.baseURL))
     const api = request.api ?? stored?.interfaceType
     const options: DiscoverEndpointModelsOptions = {
       ...api === undefined ? {} : { api },
-      ...stored === undefined ? {} : { headers: stored.headers },
+      ...stored === undefined || !sameRoute ? {} : { headers: stored.headers },
     }
     const discover = (apiKey: string | undefined): ReturnType<typeof discoverEndpointModels> =>
       discoverEndpointModels(baseURL, apiKey, signal, options)
@@ -357,9 +368,22 @@ export function apply(ctx: Context, config: Config): void {
       // so a pasted value with surrounding whitespace never reaches a header.
       return discover(assertUsableApiKey(request.apiKey, name, 'request.apiKey'))
     }
-    if (stored === undefined) return discover(undefined)
+    if (stored === undefined || !sameRoute) return discover(undefined)
     return resolveApiKey(stored).then(discover)
   })
+
+  /**
+   * Forget the admission limiter of a route the configuration dropped. The
+   * limiter of a route that still exists is never rebuilt — it carries the FIFO
+   * queue of requests already waiting — so only a route that is gone is
+   * released, and a route re-added later starts with an idle queue.
+   */
+  const pruneLimiters = (): void => {
+    const current = profiles()
+    for (const provider of [...limiters.keys()]) {
+      if (!current.has(provider)) limiters.delete(provider)
+    }
+  }
 
   let registration: AdapterRegistrationHandle | undefined
   let registeredFacts: unknown
@@ -421,6 +445,7 @@ export function apply(ctx: Context, config: Config): void {
       try {
         reportCatalogDiagnostics()
         reportConflicts(claims)
+        pruneLimiters()
         ensureDirectory(claims)
         ensureRegistration(claims)
         return

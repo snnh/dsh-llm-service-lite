@@ -86,6 +86,22 @@ describe('official catalog conversion', () => {
     expect(diagnostics).toContain('llm-service-lite: provider "route" catalog models declare different headers, which one route cannot carry')
   })
 
+  it('carries every effort level this adapter publishes, and reports one it does not', () => {
+    const { profile, diagnostics } = convertOfficialProvider(official({
+      'chat:m': { id: 'm', reasoning: true, thinkingLevelMap: { ultra: 'ultra', max: 'max', low: 'low' } },
+    }), 'route')
+    // `ultra` is part of the adapter's own ladder, so a converted route offers it.
+    expect(profile.models[0]?.capabilities?.effort).toEqual(['low', 'max', 'ultra'])
+    expect(diagnostics).toEqual([])
+    const unknown = convertOfficialProvider(official({
+      'chat:n': { id: 'n', reasoning: true, thinkingLevelMap: { gigantic: 'x' } },
+    }), 'route')
+    expect(unknown.diagnostics).toContain(
+      'llm-service-lite: provider "route" catalog thinking level "gigantic" is not carried;'
+      + ' this adapter publishes minimal, low, medium, high, xhigh, max, ultra',
+    )
+  })
+
   it('reports the input modalities this adapter has no part for', () => {
     const { profile, diagnostics } = convertOfficialProvider(official({
       'chat:m': { id: 'm', input: ['text', 'video', 'audio'] },
@@ -212,6 +228,18 @@ describe('official catalog conversion', () => {
       'chat:n': { id: 'n', headers: { 'x-tenant': 'two' } },
     }), 'route')
     expect(mixed.profile.headers).toBeUndefined()
+  })
+
+  it('reads the same headers written in a different key order as one set', () => {
+    // A hand-edited official file has no canonical key order, so two entries
+    // that declare the same headers must not look like a disagreement: the
+    // diagnostic that reports one drops the headers from the whole route.
+    const { profile, diagnostics } = convertOfficialProvider(official({
+      'chat:a': { id: 'a', headers: { 'x-tenant': 'one', 'user-agent': 'OfficialCLI/1.0' } },
+      'chat:b': { id: 'b', headers: { 'user-agent': 'OfficialCLI/1.0', 'x-tenant': 'one' } },
+    }), 'route')
+    expect(profile.headers).toEqual({ 'x-tenant': 'one', 'user-agent': 'OfficialCLI/1.0' })
+    expect(diagnostics).toEqual([])
   })
 
   it('counts one loss once, naming how many models carry it', () => {

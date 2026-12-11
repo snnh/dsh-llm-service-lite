@@ -219,6 +219,62 @@ describe('reasoning replay', () => {
     })
   })
 
+  it('keeps every signature beside the words it signed', () => {
+    // Two reasoning blocks, and only the second one's replay metadata survived
+    // — a turn whose stream closed a block before its own end event. The
+    // signature must stay on its own block: pairing the unfiltered texts with
+    // the filtered entries would mark the first block with the second's
+    // signature, which a provider then rejects as a signature it never issued.
+    const profile = routeFor('anthropic-messages')
+    const sent = mapped(profile, {
+      messages: [
+        user([text('hi')]),
+        assistant(
+          [{ type: 'reasoning' as const, text: 'first thought' }, { type: 'reasoning' as const, text: 'second thought' }, text('done')],
+          {
+            replayState: replayEnvelope([
+              null,
+              { kind: 'reasoning', thinking: { text: 'second thought', signature: 'sig-2' } },
+              null,
+            ]),
+          },
+        ),
+      ],
+    })
+    expect(sent.messages[1]).toMatchObject({
+      reasoning: {
+        // The whole turn's reasoning travels as text …
+        text: 'first thought\nsecond thought',
+        // … while only the block that was signed is offered for replay.
+        blocks: [{ type: 'thinking', text: 'second thought', signature: 'sig-2' }],
+      },
+    })
+  })
+
+  it('sends a replayed block even when an earlier one lost its signature', () => {
+    // The same shape on a chat-completions route: the unsigned block keeps its
+    // words in the replayed text instead of disappearing.
+    const profile = routeFor('openai-chat-completions', {
+      models: [{ id: 'm', capabilities: { reasoningContent: true, replayReasoning: true } }],
+    })
+    const sent = mapped(profile, {
+      messages: [
+        user([text('hi')]),
+        assistant(
+          [{ type: 'reasoning' as const, text: 'first thought' }, { type: 'reasoning' as const, text: 'second thought' }, text('done')],
+          {
+            replayState: replayEnvelope([
+              null,
+              { kind: 'reasoning', thinking: { text: 'second thought', signature: 'sig-2' } },
+              null,
+            ]),
+          },
+        ),
+      ],
+    })
+    expect(sent.messages[1]).toMatchObject({ reasoning: { text: 'first thought\nsecond thought' } })
+  })
+
   it('sends no Anthropic reasoning whose signature is gone', () => {
     const profile = routeFor('anthropic-messages')
     const sent = mapped(profile, {

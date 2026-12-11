@@ -761,7 +761,13 @@ function materializeCatalog(
     try {
       content = JSON.parse(readFileSync(catalog, 'utf8')) as unknown
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
+      // A syntax error's own message quotes the text it choked on, and this
+      // path reads a file the configuration named — so the file's content is
+      // described, never repeated, into a diagnostic that may be logged or
+      // shown in the configuration surface.
+      const detail = error instanceof SyntaxError
+        ? 'the file is not valid JSON'
+        : error instanceof Error ? error.message : String(error)
       throw new Error(`llm-service-lite: provider "${provider}" catalog "${catalog}" cannot be read: ${detail}`)
     }
   } else {

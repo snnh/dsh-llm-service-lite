@@ -16,14 +16,16 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { SettingsFormPathOp, SettingsFormScope } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   EDITABLE_PROVIDER_FIELDS,
+  FIELD_DEFAULTS,
   cleanConfig,
+  providersOf,
   sameConfig,
+  storedField,
   validateConfig,
 } from './model.ts'
 import {
   emptyConfig,
   type ClientConfig,
-  type ClientProvider,
   type DiscoveryOutcome,
   type DiscoveryRequest,
   type ProfileProblem,
@@ -47,39 +49,6 @@ interface ConfigSnapshot {
   readonly user: unknown
   readonly writable: boolean
   readonly revision: number | undefined
-}
-
-/** Fields whose resolved-section default equals "not stated"; a saved value equal to it needs no user-layer entry. */
-const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = {
-  enabled: true,
-  promptCaching: false,
-  includeUsage: false,
-  maxConcurrent: 3,
-  streamIdleTimeoutMs: 300_000,
-  defaultContextWindow: 256_000,
-  defaultMaxTokens: 65_536,
-}
-
-/** Read a providers dict out of one unknown layer, when it is one. */
-function providersOf(layer: unknown): Record<string, ClientProvider> {
-  if (typeof layer !== 'object' || layer === null) return {}
-  const providers = (layer as { providers?: unknown }).providers
-  if (typeof providers !== 'object' || providers === null || Array.isArray(providers)) return {}
-  return providers as Record<string, ClientProvider>
-}
-
-/** Strip the empty placeholders a form leaves for one provider field. */
-function storedField(field: string, value: unknown): unknown {
-  if (value === undefined || value === '' ) return undefined
-  if (Array.isArray(value) && value.length === 0) return undefined
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)
-    && Object.keys(value as Record<string, unknown>).length === 0) return undefined
-  if (field === 'models') {
-    const cleaned = cleanConfig({ providers: { route: { models: value as ClientProvider['models'] } as ClientProvider } })
-      .providers['route']?.models
-    return cleaned
-  }
-  return value
 }
 
 /**

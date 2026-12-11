@@ -77,7 +77,6 @@ export function ProviderSeatEditor(props: ProviderSeatEditorProps): ReactNode {
   const [extraBodyInvalid, setExtraBodyInvalid] = useState(false)
   return (
     <div id={props.id} className="dsl-root dsl-seat">
-      <PageStyle />
       <ProviderFields
         route={props.route}
         provider={draft}

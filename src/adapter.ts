@@ -182,13 +182,17 @@ export class OwcProfilesAdapter extends LlmAdapter {
       }
       throw failureFor(error, profile, options)
     } finally {
-      lease?.release()
+      // Teardown precedes the handoff: the queue exists so a route never sees
+      // more than `maxConcurrent` requests, and a slot released while its
+      // socket is still open would let the next request overlap the one it was
+      // queued behind.
       consumer.abort()
       // The abort above owns socket teardown. A demand the idle watchdog
       // abandoned can stay pending forever (a transport may drop the error of
       // an aborted in-flight body read), and awaiting that drain would re-hang a
       // settled outcome, so the iterator is closed without being awaited.
       if (iterator !== undefined) void iterator[Symbol.asyncIterator]().return?.(undefined)?.catch(() => {})
+      lease?.release()
     }
   }
 

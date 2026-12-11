@@ -61,14 +61,6 @@ export const LIBRARY_INTERFACE_TYPES: Readonly<Record<InterfaceType, LibraryInte
   'google-generative-ai': 'gemini-generate-content',
 }
 
-/**
- * The protocols this adapter's transports implement. Every declared protocol
- * has one, so this list and {@link INTERFACE_TYPES} name the same set: a
- * vocabulary entry without a transport would be a protocol a deployment could
- * declare and no request could carry.
- */
-export const SERVED_INTERFACE_TYPES: readonly InterfaceType[] = INTERFACE_TYPES
-
 /** One protocol this adapter serves. */
 export type ServedInterfaceType = InterfaceType
 

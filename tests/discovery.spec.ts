@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as LlmOwcProfiles from '../src/index.ts'
-import { discoverEndpointModels } from '../src/discovery.ts'
+import { discoverEndpointModels, sameEndpoint } from '../src/discovery.ts'
 
 /** One request an interrogation endpoint received. */
 interface RecordedRequest {
@@ -94,6 +94,17 @@ function namespaceOf(ctx: Context): string {
   if (namespace === undefined) throw new Error('the plugin declared no configurable provider')
   return namespace
 }
+
+describe('endpoint identity', () => {
+  it('reads one endpoint through the spellings a profile and a draft use', () => {
+    expect(sameEndpoint('https://api.test/v1', 'https://api.test/v1')).toBe(true)
+    expect(sameEndpoint('https://api.test/v1/', 'https://api.test/v1')).toBe(true)
+    expect(sameEndpoint(' https://api.test/v1 ', 'https://api.test/v1')).toBe(true)
+    expect(sameEndpoint('https://api.test/v1', 'https://api.test/v1/other')).toBe(false)
+    expect(sameEndpoint('https://api.test/v1', 'https://api.test:8443/v1')).toBe(false)
+    expect(sameEndpoint('https://api.test/v1', 'https://other.test/v1')).toBe(false)
+  })
+})
 
 describe('draft interrogation', () => {
   it('reads a standard listing and asks the endpoint LLM vocabulary', async () => {
@@ -238,19 +249,46 @@ describe('draft interrogation', () => {
 describe('the plugin discovery handler', () => {
   it("interrogates the drafted endpoint, carrying the stored route's headers", async () => {
     const stored = await serving(response => json(response, { data: [{ id: 'stored' }] }))
+    const ctx = await pluginWith({
+      gateway: {
+        interfaceType: 'openai-chat-completions',
+        baseURL: `${stored.url}/v1`,
+        headers: { 'x-tenant': 'acme' },
+        models: [],
+      },
+    })
+    // The draft names the route's own endpoint, so what the route configured
+    // travels with the interrogation.
+    await expect(ctx.llm.discoverModels(namespaceOf(ctx), { provider: 'gateway', baseURL: `${stored.url}/v1` }))
+      .resolves.toEqual([{ id: 'stored' }])
+    expect(stored.requests[0]?.headers['x-tenant']).toBe('acme')
+  })
+
+  it('withholds what the route stored from an endpoint the route does not declare', async () => {
+    // A surface edits the endpoint field, and the saved route is never asked
+    // for its secrets to be sent to a host it does not name: the draft's own
+    // one-shot key is the only credential that reaches it.
+    const stored = await serving(response => json(response, { data: [{ id: 'stored' }] }))
     const draft = await serving(response => json(response, { data: [{ id: 'draft' }] }))
     const ctx = await pluginWith({
       gateway: {
         interfaceType: 'openai-chat-completions',
         baseURL: stored.url,
         headers: { 'x-tenant': 'acme' },
+        apiKey: 'stored-key',
         models: [],
       },
     })
-    await expect(ctx.llm.discoverModels(namespaceOf(ctx), { provider: 'gateway', baseURL: draft.url }))
+    const namespace = namespaceOf(ctx)
+    await expect(ctx.llm.discoverModels(namespace, { provider: 'gateway', baseURL: draft.url }))
       .resolves.toEqual([{ id: 'draft' }])
     expect(stored.requests).toHaveLength(0)
-    expect(draft.requests[0]?.headers['x-tenant']).toBe('acme')
+    expect(draft.requests[0]?.headers['x-tenant']).toBeUndefined()
+    expect(draft.requests[0]?.headers.authorization).toBeUndefined()
+    // A key the person typed belongs to the draft, and reaches the draft.
+    await ctx.llm.discoverModels(namespace, { provider: 'gateway', baseURL: draft.url, apiKey: 'typed-key' })
+    expect(draft.requests[1]?.headers.authorization).toBe('Bearer typed-key')
+    expect(draft.requests[1]?.headers['x-tenant']).toBeUndefined()
   })
 
   it('honours a drafted protocol over the stored one', async () => {

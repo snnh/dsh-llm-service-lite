@@ -30,7 +30,7 @@ import type {
   ServiceLiteTranslate,
 } from './types.ts'
 import { PROTOCOL_OPTIONS } from './ProviderFields.tsx'
-import { ActionButton, Chip, Field, PageStyle, SelectField, TextInput } from './ui.tsx'
+import { ActionButton, Chip, Field, SelectField, TextInput } from './ui.tsx'
 
 /** The preset label key for one builder preset. */
 const PRESET_LABEL: Readonly<Record<PresetId, ServiceLiteKey>> = {
@@ -246,7 +246,6 @@ export function AddProviderForm(props: AddProviderFormProps): ReactNode {
   if (!open) {
     return (
       <div className="dsl-root">
-        <PageStyle />
         <div className="dsl-add">
           <div className="dsl-add-copy">
             <span className="dsl-add-title">{t('addProvider')}</span>
@@ -261,7 +260,6 @@ export function AddProviderForm(props: AddProviderFormProps): ReactNode {
   const profileDisabled = blocked || committed
   return (
     <section aria-labelledby={titleId} className="dsl-root dsl-card">
-      <PageStyle />
       <div className="dsl-card-head">
         <div>
           <h3 id={titleId} className="dsl-card-title">{t('addProvider')}</h3>

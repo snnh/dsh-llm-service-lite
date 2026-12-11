@@ -71,15 +71,6 @@ export function reasoningLevelOf(
 }
 
 /**
- * Whether a model's route can replay prior reasoning for the next request.
- * @param model - resolved route.
- * @returns true when the route carries reasoning content and sends it back.
- */
-export function replaysReasoning(model: ResolvedOwcModel): boolean {
-  return model.replayReasoning && model.reasoningContent
-}
-
-/**
  * The reasoning level one request should act on: the caller's own when it
  * named one, else the level the model's family applies by default.
  * @param model - resolved route.

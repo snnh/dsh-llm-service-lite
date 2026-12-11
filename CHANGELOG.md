@@ -7,7 +7,7 @@ package's own patch releases are independent.
 ## 0.4.0 — 2026-12-11
 
 Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`
-`4.2.0-alpha.3` (tests: 25 files / 373 cases). A new wire, and the replay
+`4.2.0-alpha.3` (tests: 25 files / 381 cases). A new wire, and the replay
 metadata that wire needs.
 
 ### Added
@@ -43,6 +43,31 @@ metadata that wire needs.
 
 ### Fixed
 
+- **A replayed signature could land beside another block's text.** A turn with
+  more than one reasoning block sent each signature with the *first* block's
+  words whenever an earlier block had no replay metadata — a turn whose stream
+  closed a reasoning block before its own end event, or one whose metadata was
+  trimmed. Anthropic refuses a thinking block whose signature it did not issue,
+  so such a follow-up turn failed with a 400. Each signature is now paired with
+  the block it signed, and a block with nothing to replay still travels as text.
+- **Identical `headers` written in a different key order emptied the route's
+  headers.** The official-catalog conversion compared header sets by their JSON
+  spelling, so two entries declaring the same headers in another order looked
+  like a conflict and the whole set was dropped — including headers the endpoint
+  requires. The sets are now compared by value.
+- **A converted route silently lost an `ultra` effort level.** The conversion
+  carried its own copy of the effort ladder, which stopped at `max`; the copy is
+  gone and the shared vocabulary is read instead, so a level the file states is
+  carried. A level this vocabulary does *not* have is now reported as not
+  carried instead of disappearing.
+- **The advanced `extraBody` editor kept text nobody was editing.** Discarding a
+  draft, or resolving a conflict, replaced the stored value but left the
+  textarea on the discarded JSON — and left its refusal blocking saves. The text
+  now follows a value the editor did not stage.
+- **A whole-number field could show one value while the draft held another.**
+  A half-typed `1.5` or `0` was neither staged nor explained, and stayed on
+  screen indefinitely. Such a text is now marked invalid while it is typed and
+  put back to the staged value when the field loses focus.
 - **`effort_only` routes sent a switch the style refuses.** A model declaring
   `effort_only` — the style that says the endpoint has no thinking switch, such
   as the researched Kimi K3 family — received `thinking: enabled` beside its
@@ -51,6 +76,20 @@ metadata that wire needs.
   now sends one; a mode the caller picked still travels, so an endpoint that
   cannot obey it answers with its own refusal instead of a request that quietly
   dropped the choice.
+
+### Security
+
+- **Model discovery no longer forwards a route's stored facts to an endpoint the
+  route does not declare.** A draft that edited the endpoint field was
+  interrogated with the saved route's static headers and its resolved
+  credential, so an unsaved edit could redirect a stored secret to any host the
+  field named. Those facts now travel only to the endpoint the route itself
+  declares; a draft aimed elsewhere is read with nothing but the one-shot key
+  the person typed for it.
+- **A `catalog` file that is not valid JSON no longer quotes itself.** The
+  parser's own message carries a snippet of the file it choked on, and that
+  message reached a diagnostic the configuration surface displays. The failure
+  now states that the file is not valid JSON, and nothing more of it.
 
 ### Changed
 

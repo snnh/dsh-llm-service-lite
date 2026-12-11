@@ -275,12 +275,12 @@ export function routeIdProblem(
   route: string,
   providers: Readonly<Record<string, unknown>>,
 ): ProfileProblem | undefined {
-  if (route.length === 0) return { path: 'route', key: 'routeRequired' }
-  const owner = RESERVED_ROUTES[route]
-  if (owner !== undefined) return { path: 'route', key: 'routeReserved', params: { owner } }
+  // The syntax rules are the ones {@link routeFormatProblem} states, so a name
+  // is only ever reported as taken once it is otherwise usable.
+  const format = routeFormatProblem(route)
+  if (format !== undefined && format.key !== 'routePattern') return format
   if (providers[route] !== undefined) return { path: 'route', key: 'routeTaken', params: { route } }
-  if (!ROUTE_ID.test(route)) return { path: 'route', key: 'routePattern' }
-  return undefined
+  return format
 }
 
 /**
@@ -649,11 +649,6 @@ export function configCounts(config: ClientConfig): { providers: number; models:
   return { providers, models }
 }
 
-/** The empty document the page starts from before the Host value arrives. */
-export function emptyConfig(): ClientConfig {
-  return { providers: {} }
-}
-
 /** Request-body fields the harness owns for every call. */
 const RESERVED_BODY_FIELDS: readonly string[] = ['model', 'messages', 'stream', 'stream_options', 'tools', 'system']
 
@@ -714,11 +709,6 @@ export function toggleListValue<T extends string>(values: readonly T[] | undefin
   if (current.includes(value)) return current.filter(entry => entry !== value)
   const next = new Set([...current, value])
   return vocabulary.filter(entry => next.has(entry))
-}
-
-/** Parse a comma-separated list into trimmed non-empty values. */
-export function splitList(text: string): string[] {
-  return text.split(',').map(entry => entry.trim()).filter(entry => entry.length > 0)
 }
 
 /** The protocol label key the page translates an interface type with. */

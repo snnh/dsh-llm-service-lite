@@ -11,7 +11,6 @@ import { chatRequestOf } from '../src/request.ts'
 import { LlmApiRuntime } from '../src/runtime.ts'
 import type { ModelView } from '@snnh/llm-api'
 import { modelOf, resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
-import { replaysReasoning } from '../src/models.ts'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 
 /** One chat-completions route whose models the caller declares. */
@@ -70,10 +69,15 @@ describe('family defaults in resolution', () => {
 
   it('honours turning off a replay the family only declares', () => {
     const model = modelOf(chatRoute([{ id: 'qwen3.8-flash', capabilities: { replayReasoning: false } }]), 'qwen3.8-flash')
+    // A replay needs both halves: the endpoint returns reasoning content and the
+    // route sends it back, and turning either off is enough to stop it.
     expect(model.replayReasoning).toBe(false)
-    expect(replaysReasoning(model)).toBe(false)
+    expect(model.reasoningContent).toBe(true)
     // The family's own answer stays on when nothing overrides it.
-    expect(replaysReasoning(modelOf(chatRoute([{ id: 'qwen3.8-flash' }]), 'qwen3.8-flash'))).toBe(true)
+    expect(modelOf(chatRoute([{ id: 'qwen3.8-flash' }]), 'qwen3.8-flash')).toMatchObject({
+      replayReasoning: true,
+      reasoningContent: true,
+    })
   })
 
   it('gives an id the route never enumerated its family facts too', () => {

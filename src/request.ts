@@ -203,23 +203,34 @@ function reasoningOf(
 ): Thinking | undefined {
   if (message.source.provider !== profile.provider) return undefined
   const texts: string[] = []
+  const signedTexts: string[] = []
   const entries: Thinking[] = []
   for (const [position, block] of message.content.entries()) {
     if (block.type !== 'reasoning') continue
     texts.push(block.text)
     const entry = replayed?.[position]
-    if (entry?.kind === 'reasoning') entries.push(entry.thinking)
+    // Each replayed block is paired with the words it signed, by block
+    // position. Filtering the texts and the entries through the same test is
+    // what keeps a signature beside its own text: a block with nothing to
+    // replay contributes no entry, so it cannot shift every later pairing.
+    if (entry?.kind !== 'reasoning') continue
+    signedTexts.push(block.text)
+    entries.push(entry.thinking)
   }
   if (texts.length === 0) return undefined
-  const combined = combineReasoning(texts, entries)
+  const combined = combineReasoning(signedTexts, entries)
   if (combined !== undefined) {
+    // A block with nothing to replay still travelled as text, so the combined
+    // value states the turn's whole reasoning; only the blocks that carry a
+    // signature are offered for replay.
+    const value = signedTexts.length === texts.length ? combined : { ...combined, text: texts.join('\n') }
     // A protocol that replays signed reasoning refuses a bare text block, so an
     // Anthropic turn whose signatures are all gone sends no reasoning at all
     // rather than a request the endpoint rejects.
-    if (profile.interfaceType !== 'anthropic-messages') return combined
-    const signed = combined.blocks?.some(block => block.type === 'redacted_thinking'
+    if (profile.interfaceType !== 'anthropic-messages') return value
+    const signed = value.blocks?.some(block => block.type === 'redacted_thinking'
       || (block.type === 'thinking' && block.signature !== undefined && block.signature.length > 0)) === true
-    return signed ? combined : undefined
+    return signed ? value : undefined
   }
   return model.replayReasoning && profile.interfaceType !== 'anthropic-messages'
     ? { text: reasoningTextOf(message) }

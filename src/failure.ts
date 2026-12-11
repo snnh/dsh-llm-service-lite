@@ -70,7 +70,10 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
   // A provider that answers 429 without saying why is throttling: the library's
   // own `QUOTA` code is the deprecated ambiguous one, handled below.
   if (status === 429) return 'RATE_LIMIT'
-  if (status === 529 || (status !== undefined && status >= 500)) return 'SERVER'
+  // 529 is Anthropic's "overloaded", which is a 5xx like the rest: one branch
+  // covers the whole class rather than naming the one spelling that gained a
+  // name.
+  if (status !== undefined && status >= 500) return 'SERVER'
   if (status === 400 || status === 404 || status === 409 || status === 413 || status === 422) return 'INVALID_REQUEST'
   if (status !== undefined) return `HTTP_${status}`
 
@@ -86,7 +89,8 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
     case 'QUOTA': return 'QUOTA'
     case 'CONTEXT_WINDOW_EXCEEDED': return 'CONTEXT_WINDOW_EXCEEDED'
     case 'TRANSPORT': return 'TRANSPORT'
-    case 'INVALID_REQUEST':
+    // `INVALID_REQUEST` is deliberately absent: a request that never reached a
+    // response is only as specific as its message, which the tail below reads.
     default:
       break
   }

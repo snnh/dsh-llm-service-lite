@@ -178,3 +178,30 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promis
     )
   })
 }
+
+/** One endpoint spelled the way a comparison wants it: parsed and unslashed. */
+function endpointKey(value: string): string {
+  const trimmed = value.trim()
+  const parse = (text: string): string => text.endsWith('/') ? text.slice(0, -1) : text
+  try {
+    return parse(new URL(trimmed).href)
+  } catch (_invalidUrl) {
+    return parse(trimmed)
+  }
+}
+
+/**
+ * Whether two endpoint spellings name the same address.
+ *
+ * This is what decides whose facts a discovery draft may use. A configuration
+ * surface interrogates the endpoint the user is editing, which may be a host
+ * this deployment never described; the route's stored headers and its
+ * credential belong to the endpoint the route *declares*, and sending them
+ * elsewhere would let an edit redirect a secret the route never vouched for.
+ * @param left - one endpoint, as a profile or a draft spells it.
+ * @param right - the other endpoint.
+ * @returns true when both name the same endpoint.
+ */
+export function sameEndpoint(left: string, right: string): boolean {
+  return endpointKey(left) === endpointKey(right)
+}

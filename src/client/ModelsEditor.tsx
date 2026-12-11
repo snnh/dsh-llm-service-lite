@@ -6,7 +6,7 @@
  * @module @snnh/dsh-llm-service-lite/client/ModelsEditor
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ServiceLiteKey } from './locales.ts'
 import type { ServiceLiteTranslate } from './types.ts'
 import { applyModelDefaults } from './family-defaults.ts'
@@ -37,7 +37,6 @@ import {
   ChoiceChip,
   Field,
   IntegerField,
-  PageStyle,
   TextInput,
   Toggle,
 } from './ui.tsx'
@@ -140,12 +139,18 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
       || model.id.toLocaleLowerCase().includes(normalizedQuery)
       || (model.name ?? '').toLocaleLowerCase().includes(normalizedQuery))
   const selectedModel = selected === undefined ? undefined : models[selected]
-  const selectedSuggested = selectedModel === undefined
-    ? undefined
-    : suggestedCapabilities(selectedModel.id, protocol)
-  const pendingDefaults = models.filter(model => hasMissingSuggestion(
+  // The documented defaults are a rule-table scan per model, so the whole
+  // catalog is read once and every reader shares the answer: the selected
+  // editor, the pending count, and the per-row hint. A search keystroke reuses
+  // it, because the model list itself did not change.
+  const suggestions = useMemo(
+    () => models.map(model => suggestedCapabilities(model.id, protocol)),
+    [models, protocol],
+  )
+  const selectedSuggested = selected === undefined ? undefined : suggestions[selected]
+  const pendingDefaults = models.filter((model, index) => hasMissingSuggestion(
     capabilitiesOf(model),
-    suggestedCapabilities(model.id, protocol),
+    suggestions[index],
   )).length
   // A row below the fold would otherwise require a manual scroll to the editor
   // it just opened.
@@ -210,7 +215,6 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
   }
   return (
     <div className="dsl-root dsl-models">
-      <PageStyle />
       <div className="dsl-card-head">
         <div>
           <div className="dsl-section-head">
@@ -299,7 +303,7 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
                         ? null
                         : <Chip on>{t('reasoningCount', { count: String(capabilities.effort?.length ?? 0) })}</Chip>}
                       {capabilities.tools === false ? <Chip>{t('toolsOff')}</Chip> : null}
-                      {(capabilities.effort ?? []).length === 0 && suggestedCapabilities(model.id, protocol)?.effort === undefined
+                      {(capabilities.effort ?? []).length === 0 && suggestions[index]?.effort === undefined
                         ? <Chip>{t('effortUnsetShort')}</Chip>
                         : null}
                     </span>

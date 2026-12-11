@@ -340,7 +340,7 @@ providers:
 
 ### 从端点发现模型
 
-配置面在编辑或起草一条路由时，本插件回答"这个端点能提供哪些模型"。已配置的路由在 Host 内部提供已存的端点、协议、请求头与凭据；草稿提供自己的端点与协议，它带的一次性凭据在该次查询中优先于已存凭据。列表读取本身属于 `@snnh/llm-api`：草稿被建成一份一次性配置再向它提问，因此 OpenAI 兼容端点按 `GET {baseURL}/models` 走 bearer 认证读取，Anthropic Messages 端点则带 `x-api-key` 与 `anthropic-version`，读的是该库认识的那些形态——标准 `data` 数组与增强的 `models` 映射。Gemini 路由同样走它自己的 `GET {baseURL}/models`，带 `x-goog-api-key`，并把端点列出的 id 去掉 `models/` 前缀。回复只是候选元数据，供配置面采用：不落盘任何内容，路由服务什么由用户保存的档案决定。失败会保留该库答案应得的 harness 代码：凭据被拒绝是 `AUTH`，被限流是 `RATE_LIMIT`，端点自身出错是 `SERVER`，而读不出列表是 `DISCOVERY_FAILED`；本插件不服务的协议在发出任何请求之前就按 `INVALID_CONFIG` 拒绝。
+配置面在编辑或起草一条路由时，本插件回答"这个端点能提供哪些模型"。已配置的路由在 Host 内部提供已存的端点、协议、请求头与凭据——但只发往该路由自己声明的那个端点；草稿若指向另一个端点，这次查询不会带上该路由存下的任何东西，因此一次未保存的改动无法把已存凭据改投他处，只有草稿里输入的一次性凭据会随该次查询发出。列表读取本身属于 `@snnh/llm-api`：草稿被建成一份一次性配置再向它提问，因此 OpenAI 兼容端点按 `GET {baseURL}/models` 走 bearer 认证读取，Anthropic Messages 端点则带 `x-api-key` 与 `anthropic-version`，读的是该库认识的那些形态——标准 `data` 数组与增强的 `models` 映射。Gemini 路由同样走它自己的 `GET {baseURL}/models`，带 `x-goog-api-key`，并把端点列出的 id 去掉 `models/` 前缀。回复只是候选元数据，供配置面采用：不落盘任何内容，路由服务什么由用户保存的档案决定。失败会保留该库答案应得的 harness 代码：凭据被拒绝是 `AUTH`，被限流是 `RATE_LIMIT`，端点自身出错是 `SERVER`，而读不出列表是 `DISCOVERY_FAILED`；本插件不服务的协议在发出任何请求之前就按 `INVALID_CONFIG` 拒绝。
 
 ### 失败与恢复
 

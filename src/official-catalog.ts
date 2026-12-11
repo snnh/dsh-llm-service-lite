@@ -16,6 +16,8 @@
  * @module dsh-llm-service-lite/official-catalog
  */
 
+import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
+import { EFFORT_LEVELS } from './config.ts'
 import type { EffortLevel, InterfaceType, Modality, OwcModelDefaults, OwcModelProfile, ThinkingMode } from './config.ts'
 
 /** Official API names this adapter serves, and the protocol each becomes. */
@@ -31,8 +33,8 @@ const OFFICIAL_APIS: Readonly<Record<string, InterfaceType>> = {
 /** Official model types this adapter serves; every other type is reported. */
 const OFFICIAL_CHAT_TYPE = 'chat'
 
-/** Effort levels an official thinking map may name, in this adapter's order. */
-const LEVELS_FROM_OFFICIAL: readonly EffortLevel[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+/** Effort levels an official thinking map may name, in this adapter's escalation order. */
+const LEVELS_FROM_OFFICIAL: readonly EffortLevel[] = EFFORT_LEVELS
 
 /** Sampling parameters that become request defaults, and the field each feeds. */
 const SAMPLING_DEFAULTS: Readonly<Record<string, keyof OwcModelDefaults>> = {
@@ -123,12 +125,24 @@ function officialModalities(entry: OfficialEntry, report: (message: string) => v
  * The reasoning selector one official entry declares: the levels its thinking
  * map spells, and whether its endpoint can turn thinking off.
  * @param entry - official entry.
+ * @param report - diagnostic sink, for a level this adapter's vocabulary lacks.
  * @returns declared effort levels and accepted thinking modes.
  */
-function officialThinking(entry: OfficialEntry): { effort: EffortLevel[]; thinking: ThinkingMode[] } {
+function officialThinking(
+  entry: OfficialEntry,
+  report: (message: string) => void,
+): { effort: EffortLevel[]; thinking: ThinkingMode[] } {
   if (entry['reasoning'] !== true) return { effort: [], thinking: [] }
   const map = entry['thinkingLevelMap']
   const levels = isPlainObject(map) ? map : {}
+  // A level this vocabulary does not have can still change the request's
+  // semantics, so it is reported rather than dropped in silence; a level
+  // stated as `null` is the file saying the endpoint does not support it.
+  for (const [level, value] of Object.entries(levels)) {
+    if (level === 'off' || value === null || value === undefined) continue
+    if ((LEVELS_FROM_OFFICIAL as readonly string[]).includes(level)) continue
+    report(`thinking level "${level}" is not carried; this adapter publishes ${LEVELS_FROM_OFFICIAL.join(', ')}`)
+  }
   const effort = LEVELS_FROM_OFFICIAL.filter(level => typeof levels[level] === 'string')
   // `off` spelled as a value means the endpoint has a switch; `off` spelled as
   // null means it thinks unconditionally, which is the one case this adapter
@@ -177,7 +191,7 @@ function officialModel(
 ): OwcModelProfile {
   if (id.length === 0) throw new Error('an official chat entry names no model id')
   const anthropic = interfaceType === 'anthropic-messages'
-  const { effort, thinking } = officialThinking(entry)
+  const { effort, thinking } = officialThinking(entry, report)
   const modalities = officialModalities(entry, report)
   const defaults = anthropic ? undefined : officialDefaults(entry, report)
   if (anthropic && entry['samplingParams'] !== undefined) {
@@ -254,7 +268,11 @@ export function convertOfficialProvider(source: unknown, route: string): Officia
   const models: OwcModelProfile[] = []
   const apis = new Set<string>()
   const baseURLs = new Set<string>()
-  const headerSets = new Set<string>()
+  // One header set travels with the route, so the entries are compared by
+  // value: the same set written twice in a different key order is one set, and
+  // reporting it as a conflict would drop headers every model agreed on.
+  let carriedHeaders: Record<string, unknown> | undefined
+  let headersConflict = false
   for (const [api, group] of Object.entries(source)) {
     if (!isPlainObject(group)) throw new Error(`${prefix} group "${api}" is not an object`)
     for (const [key, raw] of Object.entries(group)) {
@@ -276,8 +294,11 @@ export function convertOfficialProvider(source: unknown, route: string): Officia
       apis.add(officialApi)
       const baseUrl = officialString(entry, 'baseUrl')
       if (baseUrl !== undefined) baseURLs.add(baseUrl)
-      const headers = entry['headers']
-      if (isPlainObject(headers)) headerSets.add(JSON.stringify(headers))
+      const declaredHeaders = entry['headers']
+      if (isPlainObject(declaredHeaders)) {
+        if (carriedHeaders === undefined) carriedHeaders = declaredHeaders
+        else if (!deepEqualJson(declaredHeaders, carriedHeaders)) headersConflict = true
+      }
       for (const field of Object.keys(entry)) {
         if (!KNOWN_ENTRY_FIELDS.has(field)) report(`field "${field}" is not carried`)
       }
@@ -301,13 +322,12 @@ export function convertOfficialProvider(source: unknown, route: string): Officia
       `${prefix} names ${baseURLs.size} endpoints across its models; one route serves one baseURL`,
     )
   }
-  if (headerSets.size > 1) report('models declare different headers, which one route cannot carry')
-  const headers = headerSets.size === 1 ? JSON.parse([...headerSets][0] as string) as Record<string, string> : undefined
+  if (headersConflict) report('models declare different headers, which one route cannot carry')
   return {
     profile: {
       interfaceType: OFFICIAL_APIS[onlyApi] as InterfaceType,
       ...baseURLs.size === 0 ? {} : { baseURL: [...baseURLs][0] as string },
-      ...headers === undefined ? {} : { headers },
+      ...carriedHeaders === undefined || headersConflict ? {} : { headers: carriedHeaders as Record<string, string> },
       models,
     },
     diagnostics: [...counted].map(([message, count]) => (

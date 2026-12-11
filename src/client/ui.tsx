@@ -24,8 +24,13 @@ export const styles: Readonly<Record<string, CSSProperties>> = {
 }
 
 /**
- * One scoped stylesheet rendered with the page. Multiple surfaces may render
- * it; identical rules are harmless.
+ * The one scoped stylesheet a surface renders with its page.
+ *
+ * Mount it at a surface **root**, never in a card or field group: the sheet is
+ * ~15 kB of rules, and a copy per card would re-parse it for every provider the
+ * page shows. The three surfaces this plugin adds — the row configuration page,
+ * the Models page's provider card seat, and its footer seat — each render it
+ * once, and everything they nest inherits it.
  * @returns the style element.
  */
 export function PageStyle(): ReactNode {
@@ -361,27 +366,6 @@ export function Field(props: {
   )
 }
 
-/** One headed group of related controls. */
-export function FieldGroup(props: {
-  /** Visible group heading. */
-  readonly title: string
-  /** Optional explanation under the heading. */
-  readonly hint?: string | undefined
-  /** The group's controls. */
-  readonly children: ReactNode
-}): ReactNode {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="dsl-card dsl-card--flat">
-      <div className="dsl-section-head">
-        <h5 id={id} className="dsl-section-title">{props.title}</h5>
-        {props.hint === undefined ? null : <span className="dsl-section-hint">{props.hint}</span>}
-      </div>
-      <div className="dsl-card-body">{props.children}</div>
-    </section>
-  )
-}
-
 /** One titled section with an optional action in its header. */
 export function SectionCard(props: {
   /** Section title. */
@@ -469,6 +453,16 @@ export function IntegerField(props: {
   useEffect(() => {
     setText(props.value === undefined ? '' : String(props.value))
   }, [props.value])
+  const typed = text.trim()
+  const parsed = typed.length === 0 ? undefined : Number(typed)
+  // A half-typed value is held locally, but it is not silently dropped either:
+  // a text that is neither blank nor a positive whole number is marked while it
+  // is typed, and put back to the staged value when the field loses focus — the
+  // control must never show one number while the draft holds another.
+  const usable = parsed === undefined || (Number.isSafeInteger(parsed) && parsed > 0)
+  const restore = (): void => {
+    if (!usable) setText(props.value === undefined ? '' : String(props.value))
+  }
   return (
     <Field label={props.label} hint={props.hint} htmlFor={id}>
       <input
@@ -479,6 +473,8 @@ export function IntegerField(props: {
         value={text}
         placeholder={props.placeholder ?? ''}
         disabled={props.disabled === true}
+        aria-invalid={!usable}
+        onBlur={restore}
         onChange={(event) => {
           const next = event.target.value
           setText(next)
@@ -649,19 +645,4 @@ export function Chip(props: {
   else if (props.tone === 'solid') classes.push('dsl-chip--solid')
   else if (props.on === true) classes.push('dsl-chip--on')
   return <span className={classes.join(' ')} title={props.title}>{props.children}</span>
-}
-
-/** The page's one section heading. */
-export function SectionTitle(props: {
-  /** Heading text. */
-  readonly children: ReactNode
-  /** Optional caption under it. */
-  readonly hint?: string | undefined
-}): ReactNode {
-  return (
-    <div className="dsl-stack">
-      <h3 className="dsl-page-title">{props.children}</h3>
-      {props.hint === undefined ? null : <p className="dsl-hint">{props.hint}</p>}
-    </div>
-  )
 }

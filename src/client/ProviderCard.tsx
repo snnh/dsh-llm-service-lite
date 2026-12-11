@@ -17,7 +17,7 @@ import {
 import type { ClientProvider, DiscoveryOutcome, DiscoveryRequest, ProfileProblem, ProviderPatch } from './types.ts'
 import { ModelsEditor } from './ModelsEditor.tsx'
 import { ProviderFields } from './ProviderFields.tsx'
-import { ActionButton, Chip, Field, PageStyle, SectionCard, TextInput, styles } from './ui.tsx'
+import { ActionButton, Chip, Field, SectionCard, TextInput, styles } from './ui.tsx'
 
 /** Props one provider card receives. */
 export interface ProviderCardProps {
@@ -84,7 +84,6 @@ export function ProviderCard(props: ProviderCardProps): ReactNode {
   }
   return (
     <section className="dsl-provider" aria-labelledby={titleId}>
-      <PageStyle />
       <div className="dsl-provider-head">
         <div className="dsl-provider-mark" aria-hidden="true">{route.slice(0, 2).toUpperCase()}</div>
         <div className="dsl-provider-main">

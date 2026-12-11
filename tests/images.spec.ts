@@ -77,6 +77,31 @@ describe('request image preparation', () => {
     expect(versions.size).toBe(1)
   })
 
+  it('reads distinct attachments at once rather than one after another', async () => {
+    // A turn that carries several images waits for the slowest read, not for
+    // their sum, so every read must be in flight before any of them settles.
+    const started: string[] = []
+    const settle: Array<() => void> = []
+    const attachments = {
+      readImageRequest: (ref: ImageAttachmentRef) => {
+        started.push(String(ref.attachmentId))
+        return new Promise<RequestImageAttachment>((resolve) => {
+          settle.push(() => { resolve({ ...requestImage('abc'), attachment: ref } satisfies RequestImageAttachment) })
+        })
+      },
+    } as never
+    const pending = prepareRequestImages(
+      modelFor(),
+      [user([image('sha256:a'), image('sha256:b')], 'u1')],
+      attachments,
+      { representation: 'base64', maxBytes: 1_000, maxImages: 10 },
+    )
+    await Promise.resolve()
+    expect(started).toEqual(['sha256:a', 'sha256:b'])
+    for (const resolve of settle) resolve()
+    expect((await pending).size).toBe(2)
+  })
+
   it('leaves a text-only request off the attachment path entirely', async () => {
     const versions = await prepareRequestImages(
       modelFor(),

@@ -32,7 +32,6 @@ import {
   presetProfile,
   protocolLabelKey,
   spellExtraBody,
-  splitList,
   toggleListValue,
   validateConfig,
 } from '../src/client/model.ts'
@@ -40,10 +39,12 @@ import {
   EFFORT_LEVELS,
   INTERFACE_TYPES,
   MODALITIES,
+  RESERVED_ROUTES,
   THINKING_MODES,
   THINKING_STYLES,
   emptyConfig,
 } from '../src/client/types.ts'
+import { RESERVED_ROUTE_OWNERS } from '../src/profiles.ts'
 import type {
   ClientConfig,
   ClientProvider,
@@ -416,12 +417,6 @@ describe('draft helpers', () => {
     expect(deriveKeyRef('local_vllm')).toBe('LOCAL_VLLM_API_KEY')
   })
 
-  it('splits a comma-separated list into trimmed non-empty entries', () => {
-    expect(splitList('low, high ,,medium, ')).toEqual(['low', 'high', 'medium'])
-    expect(splitList('')).toEqual([])
-    expect(splitList('   ')).toEqual([])
-  })
-
   it('toggles a vocabulary value in canonical order', () => {
     expect(toggleListValue<EffortLevel>(undefined, 'high', EFFORT_LEVELS)).toEqual(['high'])
     expect(toggleListValue<EffortLevel>(['high'], 'low', EFFORT_LEVELS)).toEqual(['low', 'high'])
@@ -482,6 +477,13 @@ describe('browser mirror parity', () => {
     expect(THINKING_MODES).toEqual(HOST_THINKING_MODES)
     expect(THINKING_STYLES).toEqual(HOST_THINKING_STYLES)
     expect(MODALITIES).toEqual(HOST_MODALITIES)
+  })
+
+  it('keeps the route names the Host reserves identical to its owners', () => {
+    // The page refuses a reserved name itself; a name the Host reserves and the
+    // page does not would only be refused after the save, with no explanation
+    // beside the field.
+    expect(RESERVED_ROUTES).toEqual(RESERVED_ROUTE_OWNERS)
   })
 
   it('keeps every route default identical to the Host schema', () => {

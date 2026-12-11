@@ -22,7 +22,6 @@ import {
   Chip,
   Field,
   IntegerField,
-  PageStyle,
   SectionCard,
   SelectField,
   TextInput,
@@ -76,6 +75,8 @@ export function ProviderFields(props: ProviderFieldsProps): ReactNode {
   const keyRef = provider.apiKeyEnv ?? deriveKeyRef(props.route)
   const [extraBodyText, setExtraBodyText] = useState(() => spellExtraBody(provider.extraBody))
   const [advancedOpen, setAdvancedOpen] = useState(() => Object.keys(provider.extraBody ?? {}).length > 0)
+  /** The `extraBody` this editor last staged, so its own edit is not mistaken for a foreign one. */
+  const stagedExtraBody = useRef<unknown>(provider.extraBody)
   const [connection, setConnection] = useState<ConnectionReport>({ kind: 'idle' })
   const extraBodyId = useId()
   const validityRef = useRef(props.onExtraBodyValidity)
@@ -83,13 +84,31 @@ export function ProviderFields(props: ProviderFieldsProps): ReactNode {
   const extraBodyParse = parseExtraBody(extraBodyText)
   const extraBodyFailureKey = extraBodyFailure(extraBodyParse)
   useEffect(() => () => { validityRef.current?.(false) }, [])
+  // A value this editor did not stage came from somewhere else — a discarded
+  // draft, a conflict, another surface — and the text has to follow it, or the
+  // page keeps showing JSON nobody is editing. The refusal it may leave behind
+  // goes with it: a stored value is storable by definition.
+  useEffect(() => {
+    if (provider.extraBody === stagedExtraBody.current) return
+    stagedExtraBody.current = provider.extraBody
+    setExtraBodyText(spellExtraBody(provider.extraBody))
+    setAdvancedOpen(Object.keys(provider.extraBody ?? {}).length > 0)
+    validityRef.current?.(false)
+  }, [provider.extraBody])
   const editExtraBody = (text: string): void => {
     setExtraBodyText(text)
     const parsed = parseExtraBody(text)
     const invalid = extraBodyFailure(parsed) !== undefined
     props.onExtraBodyValidity?.(invalid)
-    if (parsed.kind === 'object') props.onPatch({ extraBody: parsed.value })
-    else if (parsed.kind === 'empty') props.onPatch({ extraBody: undefined })
+    // Only a storable text stages a value, so only that one claims the ref: a
+    // half-typed object must keep its text until the person finishes it.
+    if (parsed.kind === 'object') {
+      stagedExtraBody.current = parsed.value
+      props.onPatch({ extraBody: parsed.value })
+    } else if (parsed.kind === 'empty') {
+      stagedExtraBody.current = undefined
+      props.onPatch({ extraBody: undefined })
+    }
   }
   const testConnection = async (): Promise<void> => {
     if (props.onDiscover === undefined) return
@@ -111,7 +130,6 @@ export function ProviderFields(props: ProviderFieldsProps): ReactNode {
   }
   return (
     <div className="dsl-root">
-      <PageStyle />
       <SectionCard title={t('sectionConnection')} hint={t('connectionSectionHint')}>
         <div className="dsl-grid">
           <Field label={t('displayName')}>
