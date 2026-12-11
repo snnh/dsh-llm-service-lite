@@ -164,7 +164,9 @@ describe('draft interrogation', () => {
     await expect(discoverEndpointModels(upstream.url, 'goog-key', undefined, { api: 'google-generative-ai' }))
       .resolves.toEqual([{
         id: 'gemini-4',
-        name: 'models/gemini-4',
+        // The listing names the model `models/gemini-4` and labels it; the id
+        // is stripped, the label is what a surface shows.
+        name: 'Gemini 3 Pro',
         contextWindow: 1048576,
         maxTokens: 65536,
       }])

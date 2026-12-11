@@ -249,7 +249,7 @@ describe('reasoning replay', () => {
       messages: [
         user([text('hi')]),
         assistant([text('signed answer'), text(' unsigned tail')], {
-          replayState: replayEnvelope([null, { kind: 'text', signature: 'sig-text' }, null]),
+          replayState: replayEnvelope([{ kind: 'text', signature: 'sig-text' }, null]),
         }),
       ],
     })
@@ -266,7 +266,7 @@ describe('reasoning replay', () => {
   it('leaves an unsigned turn as one string, whatever the route', () => {
     const profile = routeFor('google-generative-ai')
     const sent = mapped(profile, {
-      messages: [user([text('hi')]), assistant([text('plain answer')], { replayState: replayEnvelope([null, null]) })],
+      messages: [user([text('hi')]), assistant([text('plain answer')], { replayState: replayEnvelope([null]) })],
     })
     expect(sent.messages[1]).toMatchObject({ content: 'plain answer' })
   })
@@ -277,7 +277,7 @@ describe('reasoning replay', () => {
       messages: [
         user([text('hi')]),
         assistant([toolCall('call_a', 'shell', '{"cmd":"ls"}')], {
-          replayState: replayEnvelope([null, { kind: 'tool-call', signature: 'sig-call', providerId: 'gem-1' }]),
+          replayState: replayEnvelope([{ kind: 'tool-call', signature: 'sig-call', providerId: 'gem-1' }]),
         }),
       ],
     })

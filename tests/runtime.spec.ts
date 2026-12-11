@@ -75,7 +75,11 @@ describe('route facts', () => {
   })
 
   it('names a Gemini route the way the library does', () => {
-    const profile = profileOf({ models: [{ id: 'gemini-4', capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' } }] }, 'google-generative-ai')
+    const profile = profileOf({
+      // No endpoint of its own: the protocol's own default applies.
+      baseURL: undefined,
+      models: [{ id: 'gemini-4', capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' } }],
+    }, 'google-generative-ai')
     const config = llmApiConfigOf(profile, 'sk-test')
     expect(providerOf(config)).toMatchObject({
       id: 'gateway',
