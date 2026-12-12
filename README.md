@@ -151,11 +151,12 @@ rather than a checkout: its peers are the harness packages, and the profile
 that loads it already owns the copies the runtime uses. The development
 baseline is harness `0.3.0-rc.1` with `@deepseek-ai/cordis` `4.2.0` —
 `devDependencies` and `peerDependencies` name that line, and the test suite runs
-against it. It requires Node 24, which both the harness line and
-`@snnh/llm-api` require.
+against it. It requires Node 24: this package and `@snnh/llm-api` both
+declare `engines: >=24`, while the harness packages declare no `engines` of
+their own.
 
-The breaking changes that line brought are absorbed here rather than described
-twice: the `internal/config` candidate hook receives the fiber it validates as
+Breaking changes the harness lines brought are absorbed here rather than
+described twice: the `internal/config` candidate hook receives the fiber it validates as
 its first argument instead of binding it as `this`, a fiber keeps the resolved
 document on `effectiveConfig` while `config` stays the raw input, and the
 credential check the harness stopped exporting lives in `src/api-key.ts`. Each
