@@ -1,6 +1,6 @@
 {
   "name": "@snnh/dsh-llm-service-lite",
-  "version": "0.5.0",
+  "version": "0.4.2",
   "description": "Community plugin for DeepSeek Harness: a lighter LLM service with self-contained provider profiles and a declared model catalog, serving the chat-completions, Anthropic Messages, OpenAI Responses, and Gemini generateContent wires through @snnh/llm-api on the harness LLM seam.",
   "keywords": [
     "deepseek-harness",

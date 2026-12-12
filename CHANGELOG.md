@@ -4,7 +4,7 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
-## 0.5.0 — 2026-12-12
+## 0.4.2 — 2026-12-12
 
 Verified against DeepSeek Harness `0.3.0-rc.1` with `@deepseek-ai/cordis`
 `4.2.0` (tests: 25 files / 382 cases). The harness line moved from alpha.4 to
