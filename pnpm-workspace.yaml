@@ -1,11 +1,45 @@
 minimumReleaseAgeExclude:
   - '@snnh/llm-api@0.4.0'
-# `@snnh/llm-api` is installed from the registry now, so it needs no build-script
-# allowance: the published tarball already carries `dist/`. Nothing here is a git
-# dependency, and a profile that installs this plugin needs no `allowBuilds` key
-# either.
-# pnpm 12 refuses a version younger than its freshness window. The harness alphas
-# pinned here are older than that window by the time a release names them, so the
-# lockfile verifies without exemptions. A future bump that lands inside the window
-# should add the exact `name@version` pairs to `minimumReleaseAgeExclude` rather
-# than widen the policy.
+  - '@deepseek-ai/cordis-plugin-group@1.2.0'
+  - '@deepseek-ai/cordis-plugin-include@1.2.0'
+  - '@deepseek-ai/cordis-plugin-loader@1.2.0'
+  - '@deepseek-ai/cordis@4.2.0'
+  - '@deepseek-ai/cosmokit@1.10.0'
+  - '@deepseek-ai/dsh-api-remotes@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-app-boot@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-atomic-write@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-attachment@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-brand@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-locale@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-store@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-plugin-manager@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-renderer@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-settings-models@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-settings@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-client-ui-slots@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-config-editor@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-credentials@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-deque@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-error@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-home-paths@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-launch-environment@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-llm@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-native-command@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-official-bundles@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-package-manifest@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-scope@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-session@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-settings@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-timeout@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-typert-protocol@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-util-crypto@0.3.0-rc.1'
+  - '@deepseek-ai/dsh-util-values@0.3.0-rc.1'
+  - '@deepseek-ai/schemastery@3.20.0'
+# pnpm 12 refuses a version younger than its freshness window. The harness pins
+# here are released as a line — the alpha.4 line was older than the window by the
+# time a release named it, but the `0.3.0-rc.1` line and the stable `cordis` were
+# not, so every package that line pulls in names its exact `name@version` here.
+# `@snnh/llm-api` is the other one: it ships the preset this package's generated
+# table cites. Add exact pairs for a future bump that lands inside the window
+# rather than widening the policy.

@@ -4,6 +4,42 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.5.0 — 2026-12-12
+
+Verified against DeepSeek Harness `0.3.0-rc.1` with `@deepseek-ai/cordis`
+`4.2.0` (tests: 25 files / 382 cases). The harness line moved from alpha.4 to
+the `0.3.0` release candidate, so every harness pin and peer range follows it,
+`cordis` and `cordis-plugin-loader` leave their alpha ranges for the stable
+releases, and `schemastery` moves to `~3.20.0`. A profile pinned to the alpha.4
+line needs the same step on its side: the peers are exact, not ranges over
+lines.
+
+No code of this package changed, because nothing it speaks to did. The
+harness's own delta, read from the published sources:
+
+- **`@deepseek-ai/dsh-llm`** changed one paragraph of documentation:
+  `LlmImageRequestPrice.visualTokens` is now stated as *the adapter's* estimate
+  for a retained image rather than a figure the harness supplies. That is what
+  this adapter already returns — `imageRequestPricing()` prices the visual
+  tokens from the route's declared accounting and hands the model-visible text
+  alongside — so the contract moved to meet the code.
+- **`@deepseek-ai/dsh-util-values`** exports `readBrowserModel` and
+  `readBrowserUserAgent`; nothing here reads them.
+- **`@deepseek-ai/dsh-client-ui-primitives`** adds a `DropZone` component and
+  reworks `HoverCard`, `Menu` and Markdown rendering — the `SettingsForm` this
+  plugin renders through is untouched.
+- **`@deepseek-ai/dsh-client-ui-settings-models`** adds a guide link beside a
+  provider error; the seats this plugin fills are unchanged.
+- **`@deepseek-ai/dsh-client-ui-plugin-manager`** drops its
+  `PluginsSettingsLink` export, which this plugin imported only for its type
+  surface.
+- **`@deepseek-ai/dsh-settings`** only wrote a second sentence onto
+  `documentPath`'s doc comment.
+- `dsh-attachment`, `dsh-credentials`, `dsh-timeout`, `dsh-launch-environment`,
+  `dsh-client-store`, `dsh-client-ui-slots`, `dsh-client-ui-settings`,
+  `dsh-client-ui-renderer`, `dsh-client-locale`, `dsh-api-remotes`,
+  `cordis-plugin-loader` and `cordis` are identical to the alpha.4 sources.
+
 ## 0.4.1 — 2026-12-12
 
 Follows `@snnh/llm-api` 0.4.0 (`^0.4.0`). No code of this package changed: the

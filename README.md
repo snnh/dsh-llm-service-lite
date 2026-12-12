@@ -149,7 +149,7 @@ This package drives the public seam of `@deepseek-ai/dsh-llm` and the
 `@deepseek-ai/cordis` service layer, so it runs against a published harness
 rather than a checkout: its peers are the harness packages, and the profile
 that loads it already owns the copies the runtime uses. The development
-baseline is harness `0.2.3-alpha.4` with `@deepseek-ai/cordis` `4.2.0-alpha.3` —
+baseline is harness `0.3.0-rc.1` with `@deepseek-ai/cordis` `4.2.0` —
 `devDependencies` and `peerDependencies` name that line, and the test suite runs
 against it. It requires Node 24, which both the harness line and
 `@snnh/llm-api` require.
