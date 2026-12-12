@@ -172,8 +172,8 @@ is not something this adapter can carry (see
 
 ### The wire library
 
-The wires come from `@snnh/llm-api` on the registry (`^0.3.1`). Three things
-that release states are worth knowing here:
+The wires come from `@snnh/llm-api` on the registry (`^0.4.0`). Three things
+the library states are worth knowing here:
 
 - **A family groups models, and a route is one.** Each route declares the single
   family it is and binds its models to it (`LLM_API_FAMILY` in `src/runtime.ts`).

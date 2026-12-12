@@ -4,6 +4,30 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.4.1 — 2026-12-12
+
+Follows `@snnh/llm-api` 0.4.0 (`^0.4.0`). No code of this package changed: the
+wires, the seam, the failure mapping and the hand-written table are as they
+were. What moved is the table the library's preset generates, which is why the
+release exists at all:
+
+- `gpt-6.3` (`gpt-6.3-astra`) is a family now: 1 050 000 context, 128 000
+  output, text and image.
+- The Baidu families were re-cut — `ernie-5` became `ernie-5.5`
+  (`ernie-5.5-flash-preview` first, 1 000 000/1 000 000, text only) and
+  `ernie-light-dt` appeared (1 000 000/131 072) — and `ernie-5.0` is no longer
+  matched by the preset.
+- Three prefixes were narrowed to the models still served upstream: `gpt-5`
+  (`o3`/`o4` and the `gpt-5` sweep are gone, leaving the 5.2–5.6 regexes),
+  `claude-` (an explicit list whose oldest entry is `claude-haiku-4-5`), and
+  `doubao-` (the Seed 2.1/2.0, `character` and `evolving` names instead of
+  every `doubao-` id).
+
+A model matched only by the generated layer therefore may answer differently
+than it did on 0.4.0 — a narrower table means those ids fall back to the
+profile's own declarations, or to the harness's defaults, where they used to
+inherit a family's numbers. Models the hand-written table covers are untouched.
+
 ## 0.4.0 — 2026-12-11
 
 Verified against DeepSeek Harness `0.2.3-alpha.4` with `@deepseek-ai/cordis`

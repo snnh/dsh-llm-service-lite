@@ -15,8 +15,8 @@
  * model at all.
  *
  * Source: @snnh/llm-api/presets/mainstream-2026-12.config.yaml
- * sha256: b09e9f99a5902f7bf2a80c44b8a8b74b7df1ad275f3f7b03493bdbec26203764
- * Checked: 2026-12-05 (the preset's own statement)
+ * sha256: 5b810f1d62955a655ecceb2d04c43c08277762c325f8c765a60386cabcf6509e
+ * Checked: 2026-12-06 (the preset's own statement)
  */
 import type { Modality } from './config.ts'
 
@@ -42,7 +42,7 @@ export interface LibraryFamilyDefault {
 export const LIBRARY_PRESET_SOURCE = '@snnh/llm-api/presets/mainstream-2026-12.config.yaml'
 
 /** The date the preset says its own facts were checked against the vendors. */
-export const LIBRARY_PRESET_CHECKED = '2026-12-05'
+export const LIBRARY_PRESET_CHECKED = '2026-12-06'
 
 /** Every family the preset declares, in preset order. */
 export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
@@ -66,15 +66,17 @@ export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
   { family: 'minimax-m4', match: ['MiniMax-M4'], contextWindow: 1000000, maxTokens: 262144, modalities: ['text', 'image', 'video'] },
   { family: 'minimax-m4-openai', match: ['MiniMax-M4-openai'], contextWindow: 1000000, maxTokens: 262144, modalities: ['text', 'image', 'video'] },
   { family: 'minimax-m4-responses', match: ['MiniMax-M4-responses'], contextWindow: 1000000, maxTokens: 262144, modalities: ['text', 'image', 'video'] },
-  { family: 'ernie-5', match: ['ernie-5'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
+  { family: 'ernie-5.5', match: ['ernie-5.5-flash-preview', 'ernie-5.5'], contextWindow: 1000000, maxTokens: 1000000, modalities: ['text'] },
+  { family: 'ernie-light-dt', match: ['ernie-light-dt'], contextWindow: 1000000, maxTokens: 131072, modalities: ['text'] },
   { family: 'ernie-4.5-vl', match: ['ernie-4.5'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'hunyuan', match: ['hy3', 'hy4', 'hunyuan'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image'] },
-  { family: 'doubao', match: ['doubao-'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
+  { family: 'doubao', match: ['doubao-seed-2-1', 'doubao-seed-2-0-lite-260428', 'doubao-seed-2-0-mini-260428', 'doubao-seed-character', 'doubao-seed-evolving'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'stepfun', match: ['step-'], contextWindow: 256000, maxTokens: 65536 },
+  { family: 'gpt-6.3', match: ['gpt-6.3'], contextWindow: 1050000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'gpt-6', match: ['gpt-6'], contextWindow: 1050000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'gpt-6.2', match: ['gpt-6.2'], contextWindow: 1050000, maxTokens: 128000, modalities: ['text', 'image'] },
-  { family: 'gpt-5', match: ['gpt-5', 'o3', 'o4'], contextWindow: 400000, maxTokens: 128000, modalities: ['text', 'image'] },
-  { family: 'claude-5', match: ['claude-'], contextWindow: 1000000, maxTokens: 128000, modalities: ['text', 'image'] },
+  { family: 'gpt-5', match: ['^gpt-5\\.2(?:-pro)?$', '^gpt-5\\.4(?:-(?:mini|pro))?$', '^gpt-5\\.5(?:-pro)?$', '^gpt-5\\.6(?:-(?:luna|sol|terra))?$'], contextWindow: 400000, maxTokens: 128000, modalities: ['text', 'image'] },
+  { family: 'claude-5', match: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5', 'claude-fable-5', 'claude-mythos-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5'], contextWindow: 1000000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'gemini-4', match: ['gemini-4'], contextWindow: 1048576, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'gemini-3.8', match: ['gemini-3.8'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'grok', match: ['grok-'], contextWindow: 500000, maxTokens: 65536, modalities: ['text', 'image'] },
