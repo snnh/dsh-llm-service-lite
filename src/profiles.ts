@@ -74,7 +74,7 @@ const ENDPOINT_DEFAULTS: Readonly<Record<InterfaceType, string>> = {
  * route that declared one through `extraBody` would otherwise be refused later
  * by the library's diagnostic, in its own vocabulary, instead of here.
  */
-const RESERVED_BODY_KEYS: readonly string[] = [
+export const RESERVED_BODY_KEYS: readonly string[] = [
   'model', 'messages', 'stream', 'stream_options', 'tools', 'system',
   'input', 'contents', 'systemInstruction',
   'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
