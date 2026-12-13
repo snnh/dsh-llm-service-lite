@@ -216,6 +216,29 @@ describe('owc profiles adapter', () => {
     expect(String(upstream.headers[0]?.['user-agent'])).toContain('deepseek-harness')
   })
 
+  it('counts the prefix reuse of the turn it streamed', async () => {
+    const upstream = await provider((response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      frame(response, { choices: [{ finish_reason: null, delta: { content: 'hi' } }] })
+      frame(response, {
+        choices: [{ finish_reason: 'stop', delta: {} }],
+        usage: { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 800 } },
+      })
+      frame(response, '[DONE]')
+      response.end()
+    })
+    running.push(upstream)
+    const adapter = adapterFor(routeFor(upstream.url))
+    await collect(adapter.stream(oneShot()))
+    // The chat wire reports a cache-inclusive prompt, so the split is 800 served
+    // from cache and 200 read in full.
+    expect(adapter.reuse.of('gateway', 'm')).toMatchObject({
+      turns: 1, promptTokens: 1000, cachedTokens: 800, freshTokens: 200, rate: 0.8, lastRate: 0.8,
+    })
+    expect(adapter.reuse.of('gateway')).toMatchObject({ turns: 1, rate: 0.8 })
+    expect(adapter.reuse.of('absent')).toBeUndefined()
+  })
+
   it('reads a null usage report as no report yet, not as a broken one', async () => {
     // Gateways such as mify put `"usage": null` on every content chunk and the
     // real counts on the terminal one. Reading the null as a malformed report

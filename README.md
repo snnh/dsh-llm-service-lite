@@ -434,6 +434,34 @@ read, while a refusal the endpoint actually gave keeps the code it earned
 (`AUTH`, `RATE_LIMIT`, `SERVER`). The harness's own catalogue of codes is the
 complete list; this adapter raises only the ones above.
 
+### Prefix reuse
+
+An endpoint with a prefix cache reports how much of a turn's prompt it served
+from that cache, and the harness carries the split — `inputTokens` read in full,
+`cacheReadTokens` served from cache — while leaving the ratio to whoever shows
+it. This plugin computes it once, per turn and cumulatively, and publishes it:
+
+```ts
+import { REUSE_SERVICE } from '@snnh/dsh-llm-service-lite'
+
+const reuse = ctx.get(REUSE_SERVICE)          // provided by whichever instance mounted a route
+reuse.of('deepseek-direct')                   // the route, folded across its models
+reuse.of('deepseek-direct', 'deepseek-chat')  // one model
+reuse.snapshot()                              // every route, then every model, sorted
+```
+
+A snapshot states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, `rate`
+(`cachedTokens / promptTokens`, cumulative) and `lastRate` — the most recent
+turn, which is what a live readout wants. A turn that reported no prompt
+contributes no ratio rather than a division by zero, and a route that reports no
+cache reads as `rate: 0`: nothing was served from cache, which is not the same
+as unknown.
+
+Every turn this adapter streams is counted. The same object is `adapter.reuse`
+for a caller that builds the adapter itself, and the figures are keyed by route
+name — unique on the harness registry — so one ledger describes the whole
+process however many instances mounted routes into it.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
@@ -457,6 +485,7 @@ Three rules shape the package. A profile is the whole truth: nothing is inferred
 | `src/runtime.ts` | One `@snnh/llm-api` instance per route, built from the resolved profile |
 | `src/request.ts` | Durable history to the library's request vocabulary, pairing repair included |
 | `src/stream.ts` | The library's unified events to harness chunks, with token accounting |
+| `src/reuse.ts` | Prefix reuse: the per-turn ratio and the running totals other plugins read |
 | `src/replay.ts` | Adapter-private replay metadata: signed thinking, encrypted reasoning, and Gemini thought signatures |
 | `src/failure.ts` | The library's failures in the harness's stable code vocabulary |
 | `src/api-key.ts` | The credential check the harness no longer exports |

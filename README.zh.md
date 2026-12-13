@@ -370,6 +370,28 @@ providers:
 发现模型有自己的码：列表读不出来是 `DISCOVERY_FAILED`；而端点真给出了拒绝时，保留它应得的那一个
 （`AUTH`、`RATE_LIMIT`、`SERVER`）。完整码表在 harness 自己的定义里，本适配器只会上面的这些。
 
+### 前缀复用率
+
+带前缀缓存（prefix cache）的端点会报告一轮请求的 prompt 里有多少来自缓存；harness 把这个拆分带过来
+——`inputTokens` 是完整读取的部分，`cacheReadTokens` 是命中缓存的部分——但把比值留给展示方自行计算。
+本插件只算一次，按轮与累计各一份，并对外发布：
+
+```ts
+import { REUSE_SERVICE } from '@snnh/dsh-llm-service-lite'
+
+const reuse = ctx.get(REUSE_SERVICE)          // 由挂载了路由的那个实例提供
+reuse.of('deepseek-direct')                   // 该路由，跨模型合计
+reuse.of('deepseek-direct', 'deepseek-chat')  // 单个模型
+reuse.snapshot()                              // 先每路由、再每模型，已排序
+```
+
+快照给出 `turns`、`promptTokens`、`cachedTokens`、`freshTokens`、`rate`
+（`cachedTokens / promptTokens`，累计值）与 `lastRate`——最近一轮的比值，正是实时读数需要的。没有报告
+prompt 的一轮不贡献比值，而不是除零；没有报告缓存的端点读作 `rate: 0`——「没命中缓存」，而不是「未知」。
+
+本适配器流过的每一轮都会计入。直接构造适配器的调用方读到的就是同一个对象 `adapter.reuse`；这些数据按
+路由名归类，而路由名在 harness 注册表里唯一，所以无论有多少实例往进程里挂过路由，一份账本就能说明整个进程。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
@@ -392,6 +414,7 @@ providers:
 | `src/runtime.ts` | 每条路由一个 `@snnh/llm-api` 实例，由解析后的档案构建 |
 | `src/request.ts` | 持久历史到该库请求词汇的映射，含配对修复 |
 | `src/stream.ts` | 该库的统一事件到 harness 分块，含 token 记账 |
+| `src/reuse.ts` | 前缀复用率：单轮比值与累计值，供其他插件读取 |
 | `src/replay.ts` | 适配器私有的回放元数据：带签名的思考、加密推理与 Gemini 的 thought signature |
 | `src/failure.ts` | 把该库的失败改写为 harness 稳定代码 |
 | `src/api-key.ts` | harness 不再导出的凭据检查 |

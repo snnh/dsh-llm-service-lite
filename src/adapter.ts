@@ -37,6 +37,7 @@ import { catalogModels, resolvedModelInfo } from './models.ts'
 import { modelOf, type ResolvedOwcProviderProfile } from './profiles.ts'
 import { chatRequestOf } from './request.ts'
 import type { LlmApiRuntime } from './runtime.ts'
+import { PrefixReuseLedger } from './reuse.ts'
 import { translateStream } from './stream.ts'
 
 /** Timeout code stamped on this adapter's idle watchdog. */
@@ -54,6 +55,11 @@ export interface OwcProfilesAdapterOptions {
   readonly resolveAttachments?: () => AttachmentStore | undefined
   /** The library instances that carry the calls. */
   readonly runtime: LlmApiRuntime
+  /**
+   * Where each turn's prefix reuse is counted; a plugin passes its own so the
+   * figures it publishes to other plugins are the ones this adapter records.
+   */
+  readonly reuse?: PrefixReuseLedger
 }
 
 /** One route's facts, or a refusal naming the route a configuration no longer declares. */
@@ -78,7 +84,14 @@ export class OwcProfilesAdapter extends LlmAdapter {
    */
   constructor(private readonly dependencies: OwcProfilesAdapterOptions) {
     super()
+    this.reuse = dependencies.reuse ?? new PrefixReuseLedger()
   }
+
+  /**
+   * Prefix reuse of every turn this adapter has streamed, per route and model.
+   * A caller reads `of()` for one route or `snapshot()` for all of them.
+   */
+  readonly reuse: PrefixReuseLedger
 
   override providerInfo(provider: string): { id: string; name: string } {
     const profile = this.dependencies.profiles().get(provider)
@@ -215,7 +228,10 @@ export class OwcProfilesAdapter extends LlmAdapter {
     const llm = this.dependencies.runtime.instanceFor(profile, apiKey, model)
     const request = chatRequestOf(options, profile, model, versions, signal)
     const events = llm.chatStream(request, { signal, onRawEvent: () => { activity() } })
-    yield* translateStream(events, { provider: profile.provider, interfaceType: profile.interfaceType })
+    for await (const chunk of translateStream(events, { provider: profile.provider, interfaceType: profile.interfaceType })) {
+      if (chunk.type === 'usage') this.reuse.record(profile.provider, model.id, chunk.usage)
+      yield chunk
+    }
   }
 }
 

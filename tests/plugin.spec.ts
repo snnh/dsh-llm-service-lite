@@ -8,7 +8,7 @@ import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import * as LlmOwcProfiles from '../src/index.ts'
 import { registrationFacts, resolveProfiles } from '../src/profiles.ts'
-import { listing, mockProvider, textTurn, type MockProvider } from './mock-provider.ts'
+import { frame, listing, mockProvider, textTurn, type MockProvider } from './mock-provider.ts'
 
 /** Providers started by a test, stopped after it. */
 const running: MockProvider[] = []
@@ -171,6 +171,38 @@ describe('owc profiles plugin', () => {
     expect(chunks).toContainEqual({ type: 'text-delta', index: 0, text: 'from-gateway' })
     expect(upstream.bodies).toHaveLength(1)
     expect(upstream.bodies[0]?.messages).toEqual([{ role: 'user', content: 'hi' }])
+  })
+
+  it('publishes the prefix reuse of a streamed turn for other plugins to read', async () => {
+    const upstream = await mockProvider((response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      frame(response, { choices: [{ finish_reason: null, delta: { content: 'hi' } }] })
+      frame(response, {
+        choices: [{ finish_reason: 'stop', delta: {} }],
+        usage: { prompt_tokens: 500, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 400 } },
+      })
+      frame(response, '[DONE]')
+      response.end()
+    })
+    running.push(upstream)
+    const ctx = await harness({
+      gateway: { interfaceType: 'openai-chat-completions', baseURL: upstream.url, models: [{ id: 'm' }] },
+    })
+    // A sibling plugin reads it by name; nothing has streamed yet, so the route
+    // has no figures to answer with.
+    const reuse = ctx.get(LlmOwcProfiles.REUSE_SERVICE)
+    expect(reuse).toBeDefined()
+    expect(reuse.of('gateway')).toBeUndefined()
+    const chunks = []
+    for await (const chunk of ctx.llm.stream({
+      provider: 'gateway',
+      model: 'm',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    })) {
+      chunks.push(chunk)
+    }
+    expect(reuse.of('gateway', 'm')).toMatchObject({ turns: 1, promptTokens: 500, cachedTokens: 400, rate: 0.8 })
+    expect(reuse.snapshot()).toHaveLength(2)
   })
 
   it('fails a request whose named credential resolves to nothing', async () => {

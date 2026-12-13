@@ -4,6 +4,33 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.5.0 — 2026-12-13
+
+Prefix reuse, computed once and published for other plugins to display.
+
+The harness carries a turn's prompt split — `inputTokens` read in full,
+`cacheReadTokens` served from the provider's prefix cache — and leaves the ratio
+to whoever shows it. This release computes it:
+
+- **`prefixReuseOf(usage)`** states one turn's split and ratio. A turn that
+  reported no prompt states `rate: 0` rather than dividing by zero, and a route
+  that reported no cache reads as no reuse, which is not the same as unknown.
+- **`PrefixReuseLedger`** keeps the running totals. `of(provider, model?)`
+  answers one model, or the route folded across its models; `snapshot()` answers
+  every route and then every model, sorted, so a table renders it directly. Each
+  row states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, the
+  cumulative `rate`, and `lastRate` for a live readout.
+- **Every streamed turn is counted**: the adapter records each usage chunk into
+  `adapter.reuse`, which is the same ledger a caller building the adapter itself
+  can read.
+- **The plugin provides it as a service**: `ctx.get(REUSE_SERVICE)` — the
+  exported `'llmServiceLiteReuse'` — hands another plugin the ledger, so a status
+  line or a configuration surface reads one object instead of re-deriving the
+  ratio from the event stream. The ledger is keyed by route name, and route
+  names are unique on the harness registry, so one ledger describes the whole
+  process however many instances mounted routes into it; the first instance
+  provides it and later ones reuse it.
+
 ## 0.4.3 — 2026-12-13
 
 Follows `@snnh/llm-api` 0.4.1. That release is mostly a new capability rather

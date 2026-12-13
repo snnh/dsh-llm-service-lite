@@ -63,6 +63,7 @@ import { Config, type Options, type OwcProviderProfile } from './config.ts'
 import { discoverEndpointModels, sameEndpoint, type DiscoverEndpointModelsOptions } from './discovery.ts'
 import { declaredDefaultsOf, type ModelDefaultsSeam } from './model-defaults.ts'
 import { ConcurrencyLimiter } from './limiter.ts'
+import { PrefixReuseLedger } from './reuse.ts'
 import { LlmApiRuntime } from './runtime.ts'
 import {
   assertServiceable,
@@ -86,6 +87,8 @@ export type {
   ThinkingMode,
   ThinkingStyle,
 } from './config.ts'
+export { PrefixReuseLedger, prefixReuseOf } from './reuse.ts'
+export type { PrefixReuse, PrefixReuseSnapshot } from './reuse.ts'
 export { ConcurrencyLimiter } from './limiter.ts'
 export type { Lease } from './limiter.ts'
 export { resolveProfiles, modelOf } from './profiles.ts'
@@ -114,6 +117,26 @@ export const name = 'llm-service-lite'
 export const inject = ['llm']
 
 const NS = 'llm-service-lite'
+
+/**
+ * The context service other plugins read prefix reuse through. One ledger
+ * describes the whole process: route names are unique on the harness registry,
+ * so a row is never ambiguous no matter which instance mounted the route.
+ */
+export const REUSE_SERVICE = 'llmServiceLiteReuse'
+
+/**
+ * This context's reuse ledger, providing it when no other instance already has.
+ * @param ctx - the plugin lifetime that provides or borrows the service.
+ * @returns the ledger every route of this process records into.
+ */
+function reuseLedgerOf(ctx: Context): PrefixReuseLedger {
+  const provided = ctx.get(REUSE_SERVICE) as PrefixReuseLedger | undefined
+  if (provided !== undefined) return provided
+  const ledger = new PrefixReuseLedger()
+  ctx.provide(REUSE_SERVICE, ledger)
+  return ledger
+}
 
 /**
  * Register every configured provider profile as a route on the LLM service.
@@ -249,10 +272,13 @@ export function apply(ctx: Context, config: Config): void {
   // profile or its resolved credential changes, and discovery builds throwaway
   // instances from the same code path.
   const runtime = new LlmApiRuntime()
+  // Read by other plugins: every turn this adapter streams counts into it.
+  const reuse = reuseLedgerOf(ctx)
   const adapter = new OwcProfilesAdapter({
     profiles,
     limiter: limiterFor,
     resolveApiKey,
+    reuse,
     // The attachment provider arrives with the profile that needs it; a
     // deployment serving text-only routes never mounts one.
     resolveAttachments: () => ctx.get('attachments'),
