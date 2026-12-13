@@ -4,6 +4,36 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.4.3 — 2026-12-13
+
+Follows `@snnh/llm-api` 0.4.1. That release is mostly a new capability rather
+than a change to the wires this plugin speaks, so the adaptation is small:
+
+- **The preset moved, the facts did not.** Regenerating
+  `src/model-defaults.generated.ts` rewrote only the preset checksum and its
+  checked date (`2026-12-06` → `2026-12-12`); every family, context window,
+  output cap and modality list is byte-for-byte what 0.4.0's preset said. The
+  new capability declarations the preset gained (`persistentReasoning`,
+  `background` on the GPT-6.3 models) are deliberately not carried: they name a
+  background lifecycle this adapter has no block for.
+- **New stream events are ignored, not fatal.** 0.4.1 adds `reasoning_deadline`
+  and `current_time` to the event union. `translateStream()` already ignores an
+  event it has no block for (`server_tool`, `web_search_call`, and its `default`
+  branch), so a Responses background snapshot that leaks one into a chat stream
+  costs nothing.
+- **`llm.responses.*` is not adopted.** The library grew a background lifecycle
+  (`create` / `retrieve` / `cancel` / `wait` / `continue`) for long-running
+  Responses jobs and `persistentReasoning: '24h'`. The harness seam has no
+  request for a background task — a turn either streams or fails — so nothing
+  here calls it. `llm.chat()` and `chatStream()` now refuse a request carrying
+  background fields, which means an `extraBody` that sets `background` is
+  answered with the library's own hint instead of a silent no-op.
+
+Worth knowing for consumers: the previously published 0.4.2 declares
+`^0.4.0`, so a fresh install of it already resolves 0.4.1. This release is the
+one whose committed table was cut against 0.4.1's preset, and it re-cuts the
+dev lockfile.
+
 ## 0.4.2 — 2026-12-12
 
 Verified against DeepSeek Harness `0.3.0-rc.1` with `@deepseek-ai/cordis`

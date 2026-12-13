@@ -15,8 +15,8 @@
  * model at all.
  *
  * Source: @snnh/llm-api/presets/mainstream-2026-12.config.yaml
- * sha256: 5b810f1d62955a655ecceb2d04c43c08277762c325f8c765a60386cabcf6509e
- * Checked: 2026-12-06 (the preset's own statement)
+ * sha256: 38121a70c2edd7db710e62dcbdfb19a9f5318902415aa1dda5adbda18696c3ec
+ * Checked: 2026-12-12 (the preset's own statement)
  */
 import type { Modality } from './config.ts'
 
@@ -42,7 +42,7 @@ export interface LibraryFamilyDefault {
 export const LIBRARY_PRESET_SOURCE = '@snnh/llm-api/presets/mainstream-2026-12.config.yaml'
 
 /** The date the preset says its own facts were checked against the vendors. */
-export const LIBRARY_PRESET_CHECKED = '2026-12-06'
+export const LIBRARY_PRESET_CHECKED = '2026-12-12'
 
 /** Every family the preset declares, in preset order. */
 export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [

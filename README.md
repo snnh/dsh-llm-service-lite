@@ -173,7 +173,7 @@ is not something this adapter can carry (see
 
 ### The wire library
 
-The wires come from `@snnh/llm-api` on the registry (`^0.4.0`). Three things
+The wires come from `@snnh/llm-api` on the registry (`^0.4.1`). Three things
 the library states are worth knowing here:
 
 - **A family groups models, and a route is one.** Each route declares the single
