@@ -30,9 +30,19 @@ export interface PrefixReuse {
   readonly reusableTokens?: number
   /**
    * `cachedTokens / reusableTokens` — how much of the previous prefix came back.
-   * Absent on a first turn, and when the previous turn carried no prompt.
+   * Absent on a first turn, and when the previous turn carried no prompt. It can
+   * exceed 1 when the endpoint answered this turn from a longer prefix another
+   * session warmed, which is the cache saying the previous turn was not the
+   * longest match it held.
    */
   readonly rate?: number
+  /**
+   * `cachedTokens - reusableTokens` — the gap between the two numbers the rate
+   * divides. Absent wherever the rate is: a negative value is the part of the
+   * previous prefix that did not come back, and a positive one means a longer
+   * shared prefix answered this turn than the previous turn had sent.
+   */
+  readonly difference?: number
   /** `cachedTokens / promptTokens` — how much of this turn's own prompt was free. */
   readonly share: number
 }
@@ -57,6 +67,8 @@ export interface PrefixReuseSnapshot {
   readonly rate?: number
   /** The most recent measurable turn's rate — what a live readout shows. */
   readonly lastRate?: number
+  /** Cumulative `cachedTokens - reusableTokens`; absent when nothing was measurable. */
+  readonly difference?: number
   /** Cumulative share of the prompt that came from cache. */
   readonly share: number
   /** The most recent turn's own share. */
@@ -79,7 +91,13 @@ export function prefixReuseOf(usage: TokenUsage, previousPromptTokens?: number):
     cachedTokens,
     freshTokens,
     promptTokens,
-    ...measurable ? { reusableTokens: previousPromptTokens, rate: cachedTokens / previousPromptTokens } : {},
+    ...measurable
+      ? {
+          reusableTokens: previousPromptTokens,
+          rate: cachedTokens / previousPromptTokens,
+          difference: cachedTokens - previousPromptTokens,
+        }
+      : {},
     share: promptTokens === 0 ? 0 : cachedTokens / promptTokens,
   }
 }
@@ -246,7 +264,12 @@ function snapshotOf(provider: string, model: string | undefined, totals: Totals)
     cachedTokens: totals.cachedTokens,
     freshTokens: totals.freshTokens,
     reusableTokens: totals.measuredReusableTokens,
-    ...measurable ? { rate: totals.measuredCachedTokens / totals.measuredReusableTokens } : {},
+    ...measurable
+      ? {
+          rate: totals.measuredCachedTokens / totals.measuredReusableTokens,
+          difference: totals.measuredCachedTokens - totals.measuredReusableTokens,
+        }
+      : {},
     ...totals.lastRate === undefined ? {} : { lastRate: totals.lastRate },
     share: totals.promptTokens === 0 ? 0 : totals.cachedTokens / totals.promptTokens,
     lastShare: totals.lastShare,

@@ -239,10 +239,11 @@ describe('owc profiles adapter', () => {
     const first = adapter.reuse.of('gateway', 'm')
     expect(first).toMatchObject({ turns: 1, promptTokens: 1000, cachedTokens: 800, freshTokens: 200, share: 0.8 })
     expect(first?.rate).toBeUndefined()
+    expect(first?.difference).toBeUndefined()
     await collect(adapter.stream(oneShot()))
     // The second turn's whole previous prompt came back, and it cost 1600.
     expect(adapter.reuse.of('gateway', 'm')).toMatchObject({
-      turns: 2, promptTokens: 2600, cachedTokens: 1800, freshTokens: 800, reusableTokens: 1000, rate: 1,
+      turns: 2, promptTokens: 2600, cachedTokens: 1800, freshTokens: 800, reusableTokens: 1000, rate: 1, difference: 0,
     })
     expect(adapter.reuse.of('gateway')?.turns).toBe(2)
     expect(adapter.reuse.of('absent')).toBeUndefined()

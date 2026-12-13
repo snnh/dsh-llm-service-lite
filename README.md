@@ -457,10 +457,16 @@ reuse.snapshot()                              // every route, then every model, 
 
 A snapshot states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`,
 `reusableTokens` (the preceding prompts the measured turns could have reused),
-`rate` and `lastRate` (cumulative and most recent), then `share` and `lastShare`.
+`rate` and `lastRate` (cumulative and most recent), `difference` — the gap
+between what came back and what could have, negative when part of the previous
+prefix was not reused and positive when a longer shared prefix answered — then
+`share` and `lastShare`.
 The first turn of a route and model has no preceding prompt, so it states no
 rate: a cache warmed by another session can still give it a share, and treating
-that share as a reuse rate would invent the denominator.
+that share as a reuse rate would invent the denominator. The reverse happens too
+— an endpoint can answer a turn from a longer prefix another session warmed, and
+the rate then reads above 1, which is the cache saying the previous turn was not
+the longest match it held.
 
 Every turn this adapter streams is counted. The same object is `adapter.reuse`
 for a caller that builds the adapter itself, and the figures are keyed by route

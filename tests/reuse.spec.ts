@@ -24,6 +24,8 @@ describe('prefix reuse of one turn', () => {
       promptTokens: 1000,
       reusableTokens: 1000,
       rate: 0.8,
+      // 200 of the previous prefix did not come back.
+      difference: -200,
       share: 0.8,
     })
   })
@@ -33,6 +35,7 @@ describe('prefix reuse of one turn', () => {
     // turn then added 4000. Reuse is complete, the share of this prompt is not.
     const reuse = prefixReuseOf(usage(4000, 1000), 1000)
     expect(reuse.rate).toBe(1)
+    expect(reuse.difference).toBe(0)
     expect(reuse.share).toBe(0.2)
   })
 
@@ -68,8 +71,21 @@ describe('the prefix reuse ledger', () => {
     // preceded them: (900 + 1400) / (1000 + 1500).
     expect(ledger.of('gateway', 'm')?.rate).toBeCloseTo(2300 / 2500)
     expect(ledger.of('gateway', 'm')?.reusableTokens).toBe(2500)
+    expect(ledger.of('gateway', 'm')?.difference).toBe(-200)
     expect(ledger.of('gateway', 'm')?.lastRate).toBeCloseTo(1400 / 1500)
     expect(ledger.of('gateway', 'm')?.share).toBeCloseTo(2300 / 4500)
+  })
+
+  it('states a positive difference when a longer shared prefix answered', () => {
+    const ledger = new PrefixReuseLedger()
+    ledger.record('gateway', 'm', usage(1000, 0))
+    // Another session warmed a longer identical prefix, so more came back than
+    // the previous turn had sent: the rate passes 1 and the difference is
+    // positive, which is a fact about the cache, not an error.
+    const second = ledger.record('gateway', 'm', usage(300, 1200))
+    expect(second.rate).toBe(1.2)
+    expect(second.difference).toBe(200)
+    expect(ledger.of('gateway', 'm')?.difference).toBe(200)
   })
 
   it('keeps a first turn on a model from inheriting another model’s prefix', () => {
@@ -78,6 +94,7 @@ describe('the prefix reuse ledger', () => {
     expect(ledger.record('gateway', 'b', usage(200, 800)).rate).toBeUndefined()
     expect(ledger.of('gateway')).toMatchObject({ turns: 2, reusableTokens: 0 })
     expect(ledger.of('gateway')?.rate).toBeUndefined()
+    expect(ledger.of('gateway')?.difference).toBeUndefined()
   })
 
   it('folds a route’s models into one row while keeping each model’s own', () => {

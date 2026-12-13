@@ -25,7 +25,10 @@ model sent, and that is the ratio this release computes:
   model?)` answers one model, or the route folded across its models;
   `snapshot()` answers every route and then every model, sorted. Each row states
   `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, `reusableTokens`, the
-  cumulative `rate`, `lastRate` for a live readout, and `share` / `lastShare`.
+  cumulative `rate`, `lastRate` for a live readout, `difference` — cached minus
+  reusable, so a negative number is the part of the previous prefix that was not
+  reused and a positive one means a longer shared prefix answered — and `share` /
+  `lastShare`.
   Reuse is measured per model: a prefix cache answers for one model's tokenizer
   and weights, so a route that switched models carries no prefix over.
 - **Every streamed turn is counted**: the adapter records each usage chunk into
