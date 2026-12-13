@@ -39,6 +39,12 @@ model sent, and that is the ratio this release computes:
   ratio from the event stream. Route names are unique on the harness registry,
   so one ledger describes the whole process however many instances mounted
   routes into it; the first instance provides it and later ones reuse it.
+- **The figures count recorded turns, not conversations.** The adapter is handed
+  no session identity, so a turn is measured against the previous turn recorded
+  for the same route and model. Two conversations interleaved on one route and
+  model share that slot, and the later one's rate can read above 1 when the turn
+  it was measured against was shorter. Serial use is the case the numbers
+  describe.
 
 ## 0.4.3 — 2026-12-13
 

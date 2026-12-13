@@ -463,7 +463,10 @@ prefix was not reused and positive when a longer shared prefix answered — then
 `share` and `lastShare`.
 The first turn of a route and model has no preceding prompt, so it states no
 rate: a cache warmed by another session can still give it a share, and treating
-that share as a reuse rate would invent the denominator. The reverse happens too
+that share as a reuse rate would invent the denominator. The ledger counts turns
+in the order it records them, not per conversation — the seam carries no session
+identity — so two conversations interleaved on one route and model share the
+previous-prompt slot (see [Known Limitations](#known-limitations-and-deferred-work)). The reverse happens too
 — an endpoint can answer a turn from a longer prefix another session warmed, and
 the rate then reads above 1, which is the cache saying the previous turn was not
 the longest match it held.
@@ -600,6 +603,7 @@ Replayed reasoning is byte-identical to what the provider returned — text, sig
 - **No adapter-side retries.** The library is configured with one attempt per call, so the provider's retry policy is executed by `dsh-llm-retry` at the durable step boundary, and a retry re-derives the whole request.
 - **Replay metadata is adapter-private.** One envelope per response carries each block's provider value under its emitted block index: a reasoning block's signature, redacted payload, or reasoning item; a Gemini answer's thought signature; and a Gemini call's signature and provider id. Version 2 writes those; a version-1 envelope, written before thought signatures existed, still replays its reasoning. It is written only by this adapter, read only back into the provider that produced it, and ignored when another adapter, another model, or an older schema wrote it.
 - **Mid-history changes are the endpoint's own contract.** A route that declared `systemPromptUpdate` or `toolUpdate` receives them as `system`-role history messages, which `@snnh/llm-api` carries in the position the session put them and gates behind the beta header that part needs on its own. Nothing is moved or dropped: what such a message may contain and between which turns it is accepted stay the endpoint's rules, and a block a system role cannot carry at all is refused before the request leaves as `UNSUPPORTED_CONTENT`.
+- **Prefix reuse counts recorded turns, not conversations.** The adapter is handed no session identity, so a turn is measured against the previous turn *recorded* for the same route and model. Two conversations interleaved on one route and model therefore share that slot: the later one is measured against whichever turn was recorded last, and its rate can read above 1 when that turn was shorter. Serial use — one conversation per route and model at a time — is the case the figures describe.
 - **No streaming usage in the absence of a report.** An endpoint that never sends a usage chunk leaves token accounting to the harness's estimator.
 
 <a id="dev-note"></a>

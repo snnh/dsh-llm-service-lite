@@ -140,6 +140,10 @@ export class PrefixReuseLedger {
    * Count one turn.
    * @param provider - the route that served it.
    * @param model - the model id the turn ran on.
+   * The previous prompt is the last turn recorded for this route and model, not
+   * the caller's previous turn in a conversation: the harness hands an adapter
+   * no session identity, so two conversations interleaved on one route and model
+   * share the slot.
    * @param usage - the token accounting the turn reported.
    * @returns this turn's own reuse, measured against the same model's last turn.
    */
