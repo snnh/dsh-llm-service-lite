@@ -216,13 +216,17 @@ describe('owc profiles adapter', () => {
     expect(String(upstream.headers[0]?.['user-agent'])).toContain('deepseek-harness')
   })
 
-  it('counts the prefix reuse of the turn it streamed', async () => {
+  it('measures prefix reuse across the turns it streamed', async () => {
+    let call = 0
     const upstream = await provider((response) => {
+      call += 1
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       frame(response, { choices: [{ finish_reason: null, delta: { content: 'hi' } }] })
       frame(response, {
         choices: [{ finish_reason: 'stop', delta: {} }],
-        usage: { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 800 } },
+        usage: call === 1
+          ? { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 800 } }
+          : { prompt_tokens: 1600, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 1000 } },
       })
       frame(response, '[DONE]')
       response.end()
@@ -230,12 +234,17 @@ describe('owc profiles adapter', () => {
     running.push(upstream)
     const adapter = adapterFor(routeFor(upstream.url))
     await collect(adapter.stream(oneShot()))
-    // The chat wire reports a cache-inclusive prompt, so the split is 800 served
-    // from cache and 200 read in full.
+    // The chat wire reports a cache-inclusive prompt: 800 of the first 1000 came
+    // from cache, but nothing preceded it, so the reuse rate is not measurable.
+    const first = adapter.reuse.of('gateway', 'm')
+    expect(first).toMatchObject({ turns: 1, promptTokens: 1000, cachedTokens: 800, freshTokens: 200, share: 0.8 })
+    expect(first?.rate).toBeUndefined()
+    await collect(adapter.stream(oneShot()))
+    // The second turn's whole previous prompt came back, and it cost 1600.
     expect(adapter.reuse.of('gateway', 'm')).toMatchObject({
-      turns: 1, promptTokens: 1000, cachedTokens: 800, freshTokens: 200, rate: 0.8, lastRate: 0.8,
+      turns: 2, promptTokens: 2600, cachedTokens: 1800, freshTokens: 800, reusableTokens: 1000, rate: 1,
     })
-    expect(adapter.reuse.of('gateway')).toMatchObject({ turns: 1, rate: 0.8 })
+    expect(adapter.reuse.of('gateway')?.turns).toBe(2)
     expect(adapter.reuse.of('absent')).toBeUndefined()
   })
 

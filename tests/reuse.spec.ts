@@ -1,6 +1,6 @@
 /**
- * Prefix reuse: the ratio the harness leaves unstated, and the running totals a
- * display surface reads instead of re-deriving them from the event stream.
+ * Prefix reuse: how much of the previous turn's prefix came back, and the
+ * running totals a display surface reads instead of re-deriving them.
  */
 import { describe, expect, it } from 'vitest'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
@@ -17,57 +17,83 @@ function usage(inputTokens: number, cached: number | undefined, outputTokens = 0
 }
 
 describe('prefix reuse of one turn', () => {
-  it('splits a cached prompt and states the ratio', () => {
-    expect(prefixReuseOf(usage(200, 800))).toEqual({
+  it('measures the cached prefix against the prompt that preceded it', () => {
+    expect(prefixReuseOf(usage(200, 800), 1000)).toEqual({
       cachedTokens: 800,
       freshTokens: 200,
       promptTokens: 1000,
+      reusableTokens: 1000,
       rate: 0.8,
+      share: 0.8,
     })
   })
 
-  it('reads a route that reports no cache as no reuse', () => {
-    expect(prefixReuseOf(usage(500, undefined))).toEqual({
-      cachedTokens: 0,
-      freshTokens: 500,
-      promptTokens: 500,
-      rate: 0,
-    })
+  it('separates the two ratios a long turn exposes', () => {
+    // The previous prompt was 1000 tokens and every one of them came back; this
+    // turn then added 4000. Reuse is complete, the share of this prompt is not.
+    const reuse = prefixReuseOf(usage(4000, 1000), 1000)
+    expect(reuse.rate).toBe(1)
+    expect(reuse.share).toBe(0.2)
   })
 
-  it('reports no ratio for a turn that carried no prompt', () => {
-    // A turn can report output only; a division by zero would poison every
-    // average the ledger folds it into.
-    expect(prefixReuseOf(usage(0, undefined, 12)).rate).toBe(0)
+  it('states no rate without a preceding prompt', () => {
+    // A first turn can hit a cache warmed by another session, so a share exists
+    // while there is nothing to measure reuse against.
+    const reuse = prefixReuseOf(usage(200, 800))
+    expect(reuse.rate).toBeUndefined()
+    expect(reuse.reusableTokens).toBeUndefined()
+    expect(reuse.share).toBe(0.8)
+  })
+
+  it('states no rate when the preceding turn carried no prompt', () => {
+    expect(prefixReuseOf(usage(200, 800), 0).rate).toBeUndefined()
+  })
+
+  it('reports no share for a turn that carried no prompt', () => {
+    expect(prefixReuseOf(usage(0, undefined, 12)).share).toBe(0)
   })
 })
 
 describe('the prefix reuse ledger', () => {
-  it('folds a route’s models together and keeps each model’s own figures', () => {
+  it('measures a route turn over turn as the conversation grows', () => {
     const ledger = new PrefixReuseLedger()
-    ledger.record('gateway', 'fast', usage(200, 800))
-    ledger.record('gateway', 'fast', usage(500, 500))
-    ledger.record('gateway', 'slow', usage(900, 100))
-    expect(ledger.of('gateway', 'fast')).toMatchObject({ turns: 2, promptTokens: 2000, cachedTokens: 1300, rate: 0.65 })
-    expect(ledger.of('gateway', 'slow')).toMatchObject({ turns: 1, promptTokens: 1000, cachedTokens: 100, rate: 0.1 })
-    expect(ledger.of('gateway')).toMatchObject({
-      turns: 3,
-      promptTokens: 3000,
-      cachedTokens: 1400,
-      freshTokens: 1600,
-      rate: 1400 / 3000,
-      lastRate: 0.1,
-    })
+    // Turn one: nothing preceded it, so no rate.
+    expect(ledger.record('gateway', 'm', usage(1000, 0)).rate).toBeUndefined()
+    // Turn two: prompt grew to 1500, 900 of the previous 1000 came back.
+    expect(ledger.record('gateway', 'm', usage(600, 900)).rate).toBe(0.9)
+    // Turn three: 1500 preceded it, 1400 of that came back.
+    expect(ledger.record('gateway', 'm', usage(600, 1400)).rate).toBeCloseTo(1400 / 1500)
+    expect(ledger.of('gateway', 'm')).toMatchObject({ turns: 3, promptTokens: 4500, cachedTokens: 2300 })
+    // Cumulative reuse measures the two measurable turns over the prompts that
+    // preceded them: (900 + 1400) / (1000 + 1500).
+    expect(ledger.of('gateway', 'm')?.rate).toBeCloseTo(2300 / 2500)
+    expect(ledger.of('gateway', 'm')?.reusableTokens).toBe(2500)
+    expect(ledger.of('gateway', 'm')?.lastRate).toBeCloseTo(1400 / 1500)
+    expect(ledger.of('gateway', 'm')?.share).toBeCloseTo(2300 / 4500)
   })
 
-  it('returns the turn it just counted', () => {
+  it('keeps a first turn on a model from inheriting another model’s prefix', () => {
     const ledger = new PrefixReuseLedger()
-    expect(ledger.record('gateway', 'm', usage(250, 750))).toEqual({
-      cachedTokens: 750,
-      freshTokens: 250,
-      promptTokens: 1000,
-      rate: 0.75,
+    ledger.record('gateway', 'a', usage(200, 800))
+    expect(ledger.record('gateway', 'b', usage(200, 800)).rate).toBeUndefined()
+    expect(ledger.of('gateway')).toMatchObject({ turns: 2, reusableTokens: 0 })
+    expect(ledger.of('gateway')?.rate).toBeUndefined()
+  })
+
+  it('folds a route’s models into one row while keeping each model’s own', () => {
+    const ledger = new PrefixReuseLedger()
+    ledger.record('gateway', 'fast', usage(1000, 0))
+    ledger.record('gateway', 'fast', usage(500, 500))
+    ledger.record('gateway', 'slow', usage(1000, 0))
+    ledger.record('gateway', 'slow', usage(800, 200))
+    expect(ledger.of('gateway')).toMatchObject({
+      turns: 4,
+      promptTokens: 4000,
+      cachedTokens: 700,
+      reusableTokens: 2000,
     })
+    expect(ledger.of('gateway')?.rate).toBeCloseTo(700 / 2000)
+    expect(ledger.of('gateway', 'slow')?.rate).toBeCloseTo(0.2)
   })
 
   it('renders a route row and a model row per recorded route', () => {

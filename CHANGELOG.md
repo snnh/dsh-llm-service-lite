@@ -10,26 +10,32 @@ Prefix reuse, computed once and published for other plugins to display.
 
 The harness carries a turn's prompt split — `inputTokens` read in full,
 `cacheReadTokens` served from the provider's prefix cache — and leaves the ratio
-to whoever shows it. This release computes it:
+to whoever shows it. A cache can only answer for text it has already seen, so
+the most a turn can reuse is the prompt the previous turn on the same route and
+model sent, and that is the ratio this release computes:
+`cacheReadTokens(n) / prompt(n-1)`.
 
-- **`prefixReuseOf(usage)`** states one turn's split and ratio. A turn that
-  reported no prompt states `rate: 0` rather than dividing by zero, and a route
-  that reported no cache reads as no reuse, which is not the same as unknown.
-- **`PrefixReuseLedger`** keeps the running totals. `of(provider, model?)`
-  answers one model, or the route folded across its models; `snapshot()` answers
-  every route and then every model, sorted, so a table renders it directly. Each
-  row states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, the
-  cumulative `rate`, and `lastRate` for a live readout.
+- **`prefixReuseOf(usage, previousPromptTokens?)`** states one turn's split, its
+  reuse rate against the prompt that preceded it, and the share of its own
+  prompt that came from cache. The two answer different questions: a long turn
+  that reuses a short prefix has a high rate and a small share. A first turn
+  states no rate — a cache warmed elsewhere can still give it a share, and
+  treating that as a reuse rate would invent the denominator.
+- **`PrefixReuseLedger`** keeps the totals per route and model. `of(provider,
+  model?)` answers one model, or the route folded across its models;
+  `snapshot()` answers every route and then every model, sorted. Each row states
+  `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, `reusableTokens`, the
+  cumulative `rate`, `lastRate` for a live readout, and `share` / `lastShare`.
+  Reuse is measured per model: a prefix cache answers for one model's tokenizer
+  and weights, so a route that switched models carries no prefix over.
 - **Every streamed turn is counted**: the adapter records each usage chunk into
-  `adapter.reuse`, which is the same ledger a caller building the adapter itself
-  can read.
+  `adapter.reuse`, the same ledger a caller that builds the adapter itself reads.
 - **The plugin provides it as a service**: `ctx.get(REUSE_SERVICE)` — the
   exported `'llmServiceLiteReuse'` — hands another plugin the ledger, so a status
   line or a configuration surface reads one object instead of re-deriving the
-  ratio from the event stream. The ledger is keyed by route name, and route
-  names are unique on the harness registry, so one ledger describes the whole
-  process however many instances mounted routes into it; the first instance
-  provides it and later ones reuse it.
+  ratio from the event stream. Route names are unique on the harness registry,
+  so one ledger describes the whole process however many instances mounted
+  routes into it; the first instance provides it and later ones reuse it.
 
 ## 0.4.3 — 2026-12-13
 

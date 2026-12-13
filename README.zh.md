@@ -372,9 +372,11 @@ providers:
 
 ### 前缀复用率
 
-带前缀缓存（prefix cache）的端点会报告一轮请求的 prompt 里有多少来自缓存；harness 把这个拆分带过来
-——`inputTokens` 是完整读取的部分，`cacheReadTokens` 是命中缓存的部分——但把比值留给展示方自行计算。
-本插件只算一次，按轮与累计各一份，并对外发布：
+带前缀缓存的端点会报告一轮请求的 prompt 里有多少来自缓存；harness 把这个拆分带过来——`inputTokens`
+是完整读取的部分，`cacheReadTokens` 是命中缓存的部分。缓存只能回答它已经见过的文本，所以一轮能复用的
+上限就是**上一轮**在同一路由、同一模型上发出的 prompt：复用率是 `cacheReadTokens(n) / prompt(n-1)`。
+本轮自身 prompt 的命中占比（`cacheReadTokens(n) / prompt(n)`）作为副字段一并给出，因为「上一轮的前缀有
+多少回来了」与「这一轮省了多少」是两个问题——一轮很长的请求只复用了很短的旧前缀时，复用率高而占比小。
 
 ```ts
 import { REUSE_SERVICE } from '@snnh/dsh-llm-service-lite'
@@ -385,9 +387,10 @@ reuse.of('deepseek-direct', 'deepseek-chat')  // 单个模型
 reuse.snapshot()                              // 先每路由、再每模型，已排序
 ```
 
-快照给出 `turns`、`promptTokens`、`cachedTokens`、`freshTokens`、`rate`
-（`cachedTokens / promptTokens`，累计值）与 `lastRate`——最近一轮的比值，正是实时读数需要的。没有报告
-prompt 的一轮不贡献比值，而不是除零；没有报告缓存的端点读作 `rate: 0`——「没命中缓存」，而不是「未知」。
+快照给出 `turns`、`promptTokens`、`cachedTokens`、`freshTokens`、
+`reusableTokens`（可被复用的那些前序 prompt 之和）、`rate` 与 `lastRate`（累计与最近一轮），
+以及 `share` / `lastShare`。路由与模型的第一轮没有前序 prompt，因此不给复用率：由别的会话暖起来的缓存
+仍可能让它有占比，但把那个占比当成复用率，等于凭空造出一个分母。
 
 本适配器流过的每一轮都会计入。直接构造适配器的调用方读到的就是同一个对象 `adapter.reuse`；这些数据按
 路由名归类，而路由名在 harness 注册表里唯一，所以无论有多少实例往进程里挂过路由，一份账本就能说明整个进程。

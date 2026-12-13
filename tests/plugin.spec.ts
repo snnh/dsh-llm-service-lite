@@ -201,7 +201,9 @@ describe('owc profiles plugin', () => {
     })) {
       chunks.push(chunk)
     }
-    expect(reuse.of('gateway', 'm')).toMatchObject({ turns: 1, promptTokens: 500, cachedTokens: 400, rate: 0.8 })
+    expect(reuse.of('gateway', 'm')).toMatchObject({ turns: 1, promptTokens: 500, cachedTokens: 400, share: 0.8 })
+    // Nothing preceded the turn, so there is no reuse to measure yet.
+    expect(reuse.of('gateway', 'm')?.rate).toBeUndefined()
     expect(reuse.snapshot()).toHaveLength(2)
   })
 

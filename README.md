@@ -438,8 +438,13 @@ complete list; this adapter raises only the ones above.
 
 An endpoint with a prefix cache reports how much of a turn's prompt it served
 from that cache, and the harness carries the split — `inputTokens` read in full,
-`cacheReadTokens` served from cache — while leaving the ratio to whoever shows
-it. This plugin computes it once, per turn and cumulatively, and publishes it:
+`cacheReadTokens` served from cache. A cache can only answer for text it has
+already seen, so the most a turn can reuse is the prompt the **previous** turn on
+the same route and model sent: the reuse rate is `cacheReadTokens(n) /
+prompt(n-1)`. The share of the current prompt (`cacheReadTokens(n) / prompt(n)`)
+travels beside it, because "how much of the previous prefix came back" and "how
+much of this request was free" are different questions — a long turn that reuses
+a short prefix has a high rate and a small share.
 
 ```ts
 import { REUSE_SERVICE } from '@snnh/dsh-llm-service-lite'
@@ -450,12 +455,12 @@ reuse.of('deepseek-direct', 'deepseek-chat')  // one model
 reuse.snapshot()                              // every route, then every model, sorted
 ```
 
-A snapshot states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`, `rate`
-(`cachedTokens / promptTokens`, cumulative) and `lastRate` — the most recent
-turn, which is what a live readout wants. A turn that reported no prompt
-contributes no ratio rather than a division by zero, and a route that reports no
-cache reads as `rate: 0`: nothing was served from cache, which is not the same
-as unknown.
+A snapshot states `turns`, `promptTokens`, `cachedTokens`, `freshTokens`,
+`reusableTokens` (the preceding prompts the measured turns could have reused),
+`rate` and `lastRate` (cumulative and most recent), then `share` and `lastShare`.
+The first turn of a route and model has no preceding prompt, so it states no
+rate: a cache warmed by another session can still give it a share, and treating
+that share as a reuse rate would invent the denominator.
 
 Every turn this adapter streams is counted. The same object is `adapter.reuse`
 for a caller that builds the adapter itself, and the figures are keyed by route

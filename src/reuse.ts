@@ -1,28 +1,40 @@
 /**
- * Prefix reuse: how much of a turn's prompt the endpoint answered from its own
- * prefix cache.
+ * Prefix reuse: how much of the *previous* turn's prefix an endpoint served
+ * from its cache on this one.
  *
- * The harness reports the split and leaves the ratio to whoever displays it —
- * `inputTokens` is what the route had to read in full, `cacheReadTokens` is
- * what the provider served from cache. This module computes the ratio once and
- * keeps the running totals, so a configuration surface, a status line, or
- * another plugin reads one number instead of re-deriving it from the event
- * stream.
+ * A prefix cache can only answer for text it has already seen, so the most a
+ * turn can reuse is the prompt the previous turn on the same route and model
+ * sent — the assistant's own reply from that turn was generated afterwards and
+ * was never part of any request, so it cannot come back from cache. The ratio
+ * is therefore `cacheReadTokens(n) / promptTokens(n-1)`, not a share of the
+ * current prompt: a long turn that reuses a short prefix has a low *share* and
+ * a high *reuse rate*, and only the second one answers "was the prefix picked
+ * up again?".
+ *
+ * The share of the current prompt is carried alongside, because a display may
+ * want "how much of this request was free" instead.
  *
  * @module
  */
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 
-/** One turn's prefix reuse, computed from its usage report. */
+/** One turn's prefix reuse, computed against the previous turn on the same route and model. */
 export interface PrefixReuse {
   /** Prompt tokens the endpoint served from its prefix cache. */
   readonly cachedTokens: number
-  /** Prompt tokens the endpoint had to read in full. */
+  /** Prompt tokens the turn had to send in full. */
   readonly freshTokens: number
-  /** Prompt tokens in total: `cachedTokens + freshTokens`. */
+  /** Prompt tokens the turn carried: `cachedTokens + freshTokens`. */
   readonly promptTokens: number
-  /** `cachedTokens / promptTokens`; 0 when the turn reported no prompt at all. */
-  readonly rate: number
+  /** The previous turn's prompt on this route and model: the most this turn could reuse. */
+  readonly reusableTokens?: number
+  /**
+   * `cachedTokens / reusableTokens` — how much of the previous prefix came back.
+   * Absent on a first turn, and when the previous turn carried no prompt.
+   */
+  readonly rate?: number
+  /** `cachedTokens / promptTokens` — how much of this turn's own prompt was free. */
+  readonly share: number
 }
 
 /** Reuse one or many turns accumulated to, as a display surface reads it. */
@@ -39,26 +51,36 @@ export interface PrefixReuseSnapshot {
   readonly cachedTokens: number
   /** Prompt tokens the endpoint had to read in full. */
   readonly freshTokens: number
-  /** Cumulative ratio: `cachedTokens / promptTokens`; 0 with no prompt at all. */
-  readonly rate: number
-  /** The most recent turn's own ratio — what a live readout shows. */
-  readonly lastRate: number
+  /** Preceding prompt tokens the measured turns could have reused. */
+  readonly reusableTokens: number
+  /** Cumulative reuse rate; absent when no turn had a preceding prompt to measure against. */
+  readonly rate?: number
+  /** The most recent measurable turn's rate — what a live readout shows. */
+  readonly lastRate?: number
+  /** Cumulative share of the prompt that came from cache. */
+  readonly share: number
+  /** The most recent turn's own share. */
+  readonly lastShare: number
 }
 
 /**
  * The prefix reuse of one turn.
- * @param usage - the token accounting one turn reported.
- * @returns the split and its ratio.
+ * @param usage - the token accounting the turn reported.
+ * @param previousPromptTokens - the prompt tokens the previous turn on the same
+ *   route and model sent; omitted on a first turn.
+ * @returns the split, its share, and the reuse rate when a prefix preceded it.
  */
-export function prefixReuseOf(usage: TokenUsage): PrefixReuse {
+export function prefixReuseOf(usage: TokenUsage, previousPromptTokens?: number): PrefixReuse {
   const cachedTokens = usage.cacheReadTokens ?? 0
   const freshTokens = usage.inputTokens
   const promptTokens = cachedTokens + freshTokens
+  const measurable = previousPromptTokens !== undefined && previousPromptTokens > 0
   return {
     cachedTokens,
     freshTokens,
     promptTokens,
-    rate: promptTokens === 0 ? 0 : cachedTokens / promptTokens,
+    ...measurable ? { reusableTokens: previousPromptTokens, rate: cachedTokens / previousPromptTokens } : {},
+    share: promptTokens === 0 ? 0 : cachedTokens / promptTokens,
   }
 }
 
@@ -68,7 +90,15 @@ interface Totals {
   promptTokens: number
   cachedTokens: number
   freshTokens: number
-  lastRate: number
+  /** Prompt the previous turn sent; the base the next turn's reuse is measured against. */
+  previousPromptTokens?: number
+  /** Cached tokens of the turns that had a preceding prompt to measure. */
+  measuredCachedTokens: number
+  /** Preceding prompts of those same turns. */
+  measuredReusableTokens: number
+  /** The latest measurable turn's rate, kept for a live readout. */
+  lastRate?: number
+  lastShare: number
   /** Arrival order of the latest turn, so a route's `lastRate` is the newest one across its models. */
   lastArrival: number
 }
@@ -76,9 +106,10 @@ interface Totals {
 /**
  * Every turn this adapter has streamed, per route and model.
  *
- * A route's figures fold its models together, and the same route name cannot be
- * claimed twice on the harness registry — so one ledger describes every route a
- * process serves, whichever plugin instance mounted it.
+ * Reuse is measured per model: a prefix cache answers for one model's tokenizer
+ * and weights, so a route that switched models has no prefix to carry over.
+ * Route names are unique on the harness registry, so one ledger describes every
+ * route a process serves, whichever plugin instance mounted it.
  */
 export class PrefixReuseLedger {
   /** Totals by route, then by model. */
@@ -92,10 +123,9 @@ export class PrefixReuseLedger {
    * @param provider - the route that served it.
    * @param model - the model id the turn ran on.
    * @param usage - the token accounting the turn reported.
-   * @returns this turn's own reuse, for a caller that wants it immediately.
+   * @returns this turn's own reuse, measured against the same model's last turn.
    */
   record(provider: string, model: string, usage: TokenUsage): PrefixReuse {
-    const reuse = prefixReuseOf(usage)
     let models = this.routes.get(provider)
     if (models === undefined) {
       models = new Map()
@@ -103,16 +133,33 @@ export class PrefixReuseLedger {
     }
     let totals = models.get(model)
     if (totals === undefined) {
-      totals = { turns: 0, promptTokens: 0, cachedTokens: 0, freshTokens: 0, lastRate: 0, lastArrival: -1 }
+      totals = {
+        turns: 0,
+        promptTokens: 0,
+        cachedTokens: 0,
+        freshTokens: 0,
+        measuredCachedTokens: 0,
+        measuredReusableTokens: 0,
+        lastShare: 0,
+        lastArrival: -1,
+      }
       models.set(model, totals)
     }
+    const reuse = prefixReuseOf(usage, totals.previousPromptTokens)
     this.arrivals += 1
     totals.turns += 1
     totals.promptTokens += reuse.promptTokens
     totals.cachedTokens += reuse.cachedTokens
     totals.freshTokens += reuse.freshTokens
-    totals.lastRate = reuse.rate
+    totals.lastShare = reuse.share
     totals.lastArrival = this.arrivals
+    if (reuse.reusableTokens !== undefined && reuse.rate !== undefined) {
+      totals.measuredCachedTokens += reuse.cachedTokens
+      totals.measuredReusableTokens += reuse.reusableTokens
+      totals.lastRate = reuse.rate
+    }
+    // The prefix the next turn can reuse is this turn's whole prompt.
+    totals.previousPromptTokens = reuse.promptTokens
     return reuse
   }
 
@@ -136,9 +183,21 @@ export class PrefixReuseLedger {
       promptTokens: sum.promptTokens + totals.promptTokens,
       cachedTokens: sum.cachedTokens + totals.cachedTokens,
       freshTokens: sum.freshTokens + totals.freshTokens,
-      lastRate: totals.lastArrival > sum.lastArrival ? totals.lastRate : sum.lastRate,
+      measuredCachedTokens: sum.measuredCachedTokens + totals.measuredCachedTokens,
+      measuredReusableTokens: sum.measuredReusableTokens + totals.measuredReusableTokens,
+      ...totals.lastRate !== undefined && totals.lastArrival > sum.lastArrival ? { lastRate: totals.lastRate } : {},
+      lastShare: totals.lastArrival > sum.lastArrival ? totals.lastShare : sum.lastShare,
       lastArrival: Math.max(sum.lastArrival, totals.lastArrival),
-    }), { turns: 0, promptTokens: 0, cachedTokens: 0, freshTokens: 0, lastRate: 0, lastArrival: -1 })
+    }), {
+      turns: 0,
+      promptTokens: 0,
+      cachedTokens: 0,
+      freshTokens: 0,
+      measuredCachedTokens: 0,
+      measuredReusableTokens: 0,
+      lastShare: 0,
+      lastArrival: -1,
+    })
     return snapshotOf(provider, undefined, folded)
   }
 
@@ -152,8 +211,7 @@ export class PrefixReuseLedger {
     for (const provider of [...this.routes.keys()].sort()) {
       const route = this.of(provider)
       if (route !== undefined) rows.push(route)
-      const models = this.routes.get(provider)
-      for (const model of [...(models?.keys() ?? [])].sort()) {
+      for (const model of [...(this.routes.get(provider)?.keys() ?? [])].sort()) {
         const row = this.of(provider, model)
         if (row !== undefined) rows.push(row)
       }
@@ -179,6 +237,7 @@ export class PrefixReuseLedger {
  * @returns the snapshot.
  */
 function snapshotOf(provider: string, model: string | undefined, totals: Totals): PrefixReuseSnapshot {
+  const measurable = totals.measuredReusableTokens > 0
   return {
     provider,
     ...model === undefined ? {} : { model },
@@ -186,7 +245,10 @@ function snapshotOf(provider: string, model: string | undefined, totals: Totals)
     promptTokens: totals.promptTokens,
     cachedTokens: totals.cachedTokens,
     freshTokens: totals.freshTokens,
-    rate: totals.promptTokens === 0 ? 0 : totals.cachedTokens / totals.promptTokens,
-    lastRate: totals.lastRate,
+    reusableTokens: totals.measuredReusableTokens,
+    ...measurable ? { rate: totals.measuredCachedTokens / totals.measuredReusableTokens } : {},
+    ...totals.lastRate === undefined ? {} : { lastRate: totals.lastRate },
+    share: totals.promptTokens === 0 ? 0 : totals.cachedTokens / totals.promptTokens,
+    lastShare: totals.lastShare,
   }
 }
