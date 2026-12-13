@@ -26,8 +26,15 @@ than a change to the wires this plugin speaks, so the adaptation is small:
   Responses jobs and `persistentReasoning: '24h'`. The harness seam has no
   request for a background task — a turn either streams or fails — so nothing
   here calls it. `llm.chat()` and `chatStream()` now refuse a request carrying
-  background fields, which means an `extraBody` that sets `background` is
-  answered with the library's own hint instead of a silent no-op.
+  background fields.
+- **`extraBody` reserves what the library owns.** 0.4.1 protects its own
+  request-mode fields on the wire — `store`, `background`, `background_options`,
+  `previous_response_id`, `reasoning`, `service_tier`, plus the `input` /
+  `contents` / `systemInstruction` bodies of the other wires — and refuses a
+  configuration that sets one through `extraBody`. The reserved-key list in
+  `src/profiles.ts` now mirrors that set, so such a profile is refused where it
+  is written, naming the provider, instead of surfacing later as an
+  `INVALID_CONFIG` diagnostic in the library's own vocabulary.
 
 Worth knowing for consumers: the previously published 0.4.2 declares
 `^0.4.0`, so a fresh install of it already resolves 0.4.1. This release is the

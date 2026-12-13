@@ -228,6 +228,14 @@ describe('profile validation', () => {
     expect(() => resolveProfiles({
       gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', extraBody: { tools: [] } },
     })).toThrow(/reserved field "tools"/)
+    // The mode fields the library sets itself are reserved here too, wire
+    // spelling included, so the refusal names this plugin's provider rather
+    // than arriving as a library diagnostic later.
+    for (const key of ['store', 'background', 'previous_response_id', 'service_tier', 'contents']) {
+      expect(() => resolveProfiles({
+        gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', extraBody: { [key]: true } },
+      }), key).toThrow(new RegExp(`reserved field "${key}"`, 'u'))
+    }
   })
 
   it('refuses a header Fetch cannot send', () => {

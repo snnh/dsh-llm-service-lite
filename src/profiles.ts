@@ -64,10 +64,21 @@ const ENDPOINT_DEFAULTS: Readonly<Record<InterfaceType, string>> = {
 /**
  * Request-body keys a profile may not set through `extraBody`. The adapter
  * owns each of them for a semantic reason — the conversation, the streaming
- * contract, the tool declarations, or the usage report — so a silent overwrite
- * would make a configured knob look applied while the adapter's value won.
+ * contract, the tool declarations, the usage report, or the request mode the
+ * library sets itself — so a configured knob would look applied while the
+ * adapter's value won.
+ *
+ * The list mirrors the library's own protected set, wire spelling included:
+ * `store`, `background`, `previous_response_id`, `reasoning` and `service_tier`
+ * joined it when the library grew a background Responses lifecycle, and a
+ * route that declared one through `extraBody` would otherwise be refused later
+ * by the library's diagnostic, in its own vocabulary, instead of here.
  */
-const RESERVED_BODY_KEYS: readonly string[] = ['model', 'messages', 'stream', 'stream_options', 'tools', 'system']
+const RESERVED_BODY_KEYS: readonly string[] = [
+  'model', 'messages', 'stream', 'stream_options', 'tools', 'system',
+  'input', 'contents', 'systemInstruction',
+  'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
+]
 
 /** One model as the request path sees it: every capacity and capability materialized. */
 export interface ResolvedOwcModel {
