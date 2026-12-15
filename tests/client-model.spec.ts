@@ -4,6 +4,7 @@
  * `src/client/types.ts` shares with the Host schema in `src/config.ts`.
  */
 import { describe, expect, it } from 'vitest'
+import { MAX_TIMER_DELAY_MS as HOST_MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_IMAGE_OFFLOAD_BYTE_QUANTUM,
@@ -20,7 +21,9 @@ import {
   THINKING_STYLES as HOST_THINKING_STYLES,
 } from '../src/config.ts'
 import {
+  MAX_TIMER_DELAY_MS,
   PRESET_IDS,
+  RESERVED_BODY_FIELDS,
   ROUTE_DEFAULTS,
   applyPatch,
   cleanConfig,
@@ -44,7 +47,7 @@ import {
   THINKING_STYLES,
   emptyConfig,
 } from '../src/client/types.ts'
-import { RESERVED_ROUTE_OWNERS } from '../src/profiles.ts'
+import { RESERVED_BODY_KEYS, RESERVED_ROUTE_OWNERS } from '../src/profiles.ts'
 import type {
   ClientConfig,
   ClientProvider,
@@ -171,6 +174,8 @@ describe('validateConfig', () => {
     expect(problemKeys({ interfaceType: CHAT, streamIdleTimeoutMs: 0 })).toEqual(['streamIdleTimeoutInvalid'])
     expect(problemKeys({ interfaceType: CHAT, streamIdleTimeoutMs: Number.POSITIVE_INFINITY }))
       .toEqual(['streamIdleTimeoutInvalid'])
+    expect(problemKeys({ interfaceType: CHAT, streamIdleTimeoutMs: MAX_TIMER_DELAY_MS + 1 }))
+      .toEqual(['streamIdleTimeoutInvalid'])
     expect(problemKeys({ interfaceType: CHAT, defaultContextWindow: -1 })).toEqual(['defaultContextWindowInvalid'])
     expect(problemKeys({ interfaceType: CHAT, defaultMaxTokens: 0 })).toEqual(['defaultMaxTokensInvalid'])
     expect(problemKeys({
@@ -180,6 +185,17 @@ describe('validateConfig', () => {
       defaultContextWindow: 128_000,
       defaultMaxTokens: 4096,
     })).toEqual([])
+    // The Host's schema accepts a fractional delay and anything up to the timer ceiling.
+    expect(problemKeys({ interfaceType: CHAT, streamIdleTimeoutMs: 45_000.5 })).toEqual([])
+    expect(problemKeys({ interfaceType: CHAT, streamIdleTimeoutMs: MAX_TIMER_DELAY_MS })).toEqual([])
+  })
+
+  it('refuses a credential reference name the credential service cannot resolve', () => {
+    expect(problemKeys({ interfaceType: CHAT, apiKeyEnv: 'my-key' })).toEqual(['credentialRefInvalid'])
+    expect(problemKeys({ interfaceType: CHAT, apiKeyEnv: '1KEY' })).toEqual(['credentialRefInvalid'])
+    expect(problemKeys({ interfaceType: CHAT, apiKeyEnv: '' })).toEqual(['credentialRefInvalid'])
+    expect(problemKeys({ interfaceType: CHAT, apiKeyEnv: 'OPENAI_API_KEY' })).toEqual([])
+    expect(problemKeys({ interfaceType: CHAT, apiKeyEnv: '_key_2' })).toEqual([])
   })
 
   it('refuses a missing or duplicate model id', () => {
@@ -467,6 +483,15 @@ describe('extra request body', () => {
     expect(extraBodyFailure(parsed)).toBe('extraBodyReserved')
     expect(extraBodyFailure(parseExtraBody('{oops'))).toBe('extraBodyInvalid')
     expect(extraBodyFailure(parseExtraBody('{}'))).toBeUndefined()
+    // Every field the Host refuses is refused here too, so the page never stages
+    // an object the save would reject.
+    for (const key of RESERVED_BODY_KEYS) {
+      expect(parseExtraBody(JSON.stringify({ [key]: 1 }))).toEqual({ kind: 'reserved' })
+    }
+    // Prototype-reaching keys are refused here too, before the Host's own refusal.
+    expect(parseExtraBody('{"__proto__":{"polluted":true}}')).toEqual({ kind: 'reserved' })
+    expect(parseExtraBody('{"constructor":1}')).toEqual({ kind: 'reserved' })
+    expect(parseExtraBody('{"prototype":1}')).toEqual({ kind: 'reserved' })
   })
 })
 
@@ -484,6 +509,11 @@ describe('browser mirror parity', () => {
     // page does not would only be refused after the save, with no explanation
     // beside the field.
     expect(RESERVED_ROUTES).toEqual(RESERVED_ROUTE_OWNERS)
+  })
+
+  it('keeps the reserved extra-body list and the timer ceiling identical to the Host', () => {
+    expect(RESERVED_BODY_FIELDS).toEqual(RESERVED_BODY_KEYS)
+    expect(MAX_TIMER_DELAY_MS).toBe(HOST_MAX_TIMER_DELAY_MS)
   })
 
   it('keeps every route default identical to the Host schema', () => {

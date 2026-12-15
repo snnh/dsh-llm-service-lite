@@ -58,7 +58,7 @@ import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigu
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { OwcProfilesAdapter } from './adapter.ts'
-import { assertUsableApiKey } from './api-key.ts'
+import { assertUsableApiKey, normalizeApiKey } from './api-key.ts'
 import { Config, type Options, type OwcProviderProfile } from './config.ts'
 import { discoverEndpointModels, sameEndpoint, type DiscoverEndpointModelsOptions } from './discovery.ts'
 import { declaredDefaultsOf, type ModelDefaultsSeam } from './model-defaults.ts'
@@ -122,6 +122,11 @@ const NS = 'llm-service-lite'
  * The context service other plugins read prefix reuse through. One ledger
  * describes the whole process: route names are unique on the harness registry,
  * so a row is never ambiguous no matter which instance mounted the route.
+ *
+ * It is provided once, by the first instance that mounts; a second instance
+ * borrows that ledger, and the service's lifetime is the provider's fiber, so
+ * destroying the first instance withdraws the service even while the second
+ * still records into its ledger.
  */
 export const REUSE_SERVICE = 'llmServiceLiteReuse'
 
@@ -202,9 +207,10 @@ export function apply(ctx: Context, config: Config): void {
     const raw: unknown = next()
     if (fiber !== ctx.fiber) return raw
     const candidate = Config(raw as Options)
-    const previousProviders = structuredClone(config.providers.get()) as Readonly<Record<string, OwcProviderProfile>>
+    const previousProviders = config.providers.get() as Readonly<Record<string, OwcProviderProfile>>
+    const candidateProviders = candidate.providers.get() as Readonly<Record<string, OwcProviderProfile>>
     assertServiceable(
-      { providers: structuredClone(candidate.providers.get()) } as Options,
+      { providers: candidateProviders } as Options,
       { providers: previousProviders } as Options,
     )
     // A route name another adapter family already owns can never be mounted by
@@ -214,7 +220,7 @@ export function apply(ctx: Context, config: Config): void {
     // editable, and renaming its route is the repair.
     const claims = foreignClaims()
     const existing = new Set(Object.keys(previousProviders))
-    for (const provider of Object.keys(structuredClone(candidate.providers.get()))) {
+    for (const provider of Object.keys(candidateProviders)) {
       if (existing.has(provider)) continue
       const owner = claims.get(provider)
       if (owner !== undefined) {
@@ -232,11 +238,26 @@ export function apply(ctx: Context, config: Config): void {
    * is deliberately unauthenticated — some gateways in front of a local model
    * want no key — while a named reference that resolves to nothing fails the
    * request, because silently sending it unauthenticated would bill or blame
-   * the wrong tenant.
+   * the wrong tenant. An inline `apiKey` is judged by the same rule as a
+   * resolved one: a blank value would send the request unauthenticated, and a
+   * padded or non-header value is refused with the setting named, never the
+   * value.
    */
   const resolveApiKey = async (profile: ResolvedOwcProviderProfile): Promise<string | undefined> => {
     const ref = profile.apiKeyEnv
-    if (ref === undefined) return profile.apiKey
+    if (ref === undefined) {
+      if (profile.apiKey === undefined) return undefined
+      const checked = normalizeApiKey(profile.apiKey)
+      if (checked.ok) return checked.value
+      throw new LlmError(
+        checked.reason === 'empty'
+          ? `llm-service-lite: provider route "${profile.provider}" sets a blank inline apiKey;`
+            + ` set providers.${profile.provider}.apiKey to the raw key or replace it with apiKeyEnv`
+          : `llm-service-lite: provider route "${profile.provider}" sets an inline apiKey with characters`
+            + ` no HTTP header can carry; set providers.${profile.provider}.apiKey to the raw key alone`,
+        'INVALID_CREDENTIAL',
+      )
+    }
     const credentials = ctx.get('credentials')
     const hit = credentials !== undefined
       ? (await credentials.resolve(ref))?.value
@@ -256,8 +277,7 @@ export function apply(ctx: Context, config: Config): void {
    * and new ceilings admit at the same time.
    */
   const limiters = new Map<string, ConcurrencyLimiter>()
-  const limiterFor = (provider: string): ConcurrencyLimiter => {
-    const maxConcurrent = profiles().get(provider)?.maxConcurrent ?? 1
+  const limiterFor = (provider: string, maxConcurrent: number): ConcurrencyLimiter => {
     const current = limiters.get(provider)
     if (current !== undefined) {
       current.setMaxConcurrent(maxConcurrent)
@@ -365,7 +385,7 @@ export function apply(ctx: Context, config: Config): void {
   // so its own disposer is kept with the rest of the plugin's effects.
   if (disposeDefaults !== undefined) ctx.effect(() => disposeDefaults)
 
-  ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => {
+  ctx.llm.registerModelDiscovery(settingsNs, async (request, signal) => {
     const stored = request.provider === undefined ? undefined : profiles().get(request.provider)
     // The draft wins over the stored profile: a surface interrogates what the
     // user is editing, and the stored profile supplies only what a draft cannot
@@ -402,12 +422,18 @@ export function apply(ctx: Context, config: Config): void {
    * Forget the admission limiter of a route the configuration dropped. The
    * limiter of a route that still exists is never rebuilt — it carries the FIFO
    * queue of requests already waiting — so only a route that is gone is
-   * released, and a route re-added later starts with an idle queue.
+   * released, and a route re-added later starts with an idle queue. A dropped
+   * route's limiter with a request still holding or waiting for a slot stays
+   * in place: deleting it would let a re-added route admit past the old one
+   * while that request still runs. It is released on a later topology change
+   * once idle.
    */
   const pruneLimiters = (): void => {
     const current = profiles()
-    for (const provider of [...limiters.keys()]) {
-      if (!current.has(provider)) limiters.delete(provider)
+    for (const [provider, limiter] of [...limiters.entries()]) {
+      if (!current.has(provider) && limiter.running === 0 && limiter.queued === 0) {
+        limiters.delete(provider)
+      }
     }
   }
 

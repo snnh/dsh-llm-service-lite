@@ -96,7 +96,9 @@ export class ServiceLiteModelsController {
       hooks: { serviceLiteSettings: this.store },
       writeProvider: (route, draft, expectedRevision) => this.writeProvider(route, draft, expectedRevision),
       removeProvider: (route, expectedRevision) => this.removeProvider(route, expectedRevision),
-      addProvider: (route, provider, expectedRevision) => this.addProvider(route, provider, expectedRevision),
+      // A new route goes through the same per-route diff: with no resolved
+      // profile it is written whole, cleaned of schema defaults.
+      addProvider: (route, provider, expectedRevision) => this.writeProvider(route, provider, expectedRevision),
       storeKey: (ref, value) => this.operations.storeCredential(ref, value),
       discover: (request) => this.operations.discover(request),
     }
@@ -123,7 +125,9 @@ export class ServiceLiteModelsController {
    * Write one provider's profile as path operations against the stored layers.
    * The draft compares against the user layer first, then the composition
    * layer, then the schema default, so an inherited field is never frozen into
-   * the user layer by an edit that did not change it.
+   * the user layer by an edit that did not change it. A route the snapshot does
+   * not resolve yet is written whole, which is what declaring a new route and
+   * applying an edited one share.
    * @param route - the route id.
    * @param draft - the edited profile.
    * @param expectedRevision - the revision the draft was seeded from; omitted uses the latest read.
@@ -154,30 +158,6 @@ export class ServiceLiteModelsController {
   private async removeProvider(route: string, expectedRevision?: number): Promise<ModelsWriteOutcome> {
     const snapshot = this.scope.getSnapshot()
     return this.write(removeProviderOps(route, snapshot.base, snapshot.user), expectedRevision)
-  }
-
-  /**
-   * Declare one new route; the whole profile is written because the schema
-   * materializes the defaults it leaves open.
-   * @param route - the route id.
-   * @param provider - the starting profile.
-   * @param expectedRevision - the revision the form was read at.
-   * @returns how the write settled.
-   */
-  private async addProvider(
-    route: string,
-    provider: ClientProvider,
-    expectedRevision?: number,
-  ): Promise<ModelsWriteOutcome> {
-    const snapshot = this.scope.getSnapshot()
-    const ops = providerOps(
-      route,
-      snapshot.value?.providers[route],
-      providersOf(snapshot.base)[route],
-      providersOf(snapshot.user)[route],
-      provider,
-    )
-    return this.write(ops, expectedRevision)
   }
 
   /** Apply one fenced settings write, mapping its settlement onto the seats' vocabulary. */

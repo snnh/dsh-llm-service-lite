@@ -49,8 +49,9 @@ export type ServiceLiteKey =
   | 'recommendedCapabilities' | 'noRecommendation'
   | 'reasoningContent' | 'tools' | 'responsesEncryptedReplay'
   | 'advancedTitle' | 'advancedHint' | 'protocolAnthropic' | 'protocolChat' | 'protocolResponses' | 'protocolGemini'
-  | 'protocolRequired' | 'baseURLInvalid' | 'credentialConflict' | 'promptCachingProtocol' | 'includeUsageProtocol'
-  | 'maxConcurrentInvalid' | 'defaultMaxTokensInvalid'
+  | 'protocolRequired' | 'baseURLInvalid' | 'credentialConflict' | 'credentialRefInvalid'
+  | 'promptCachingProtocol' | 'includeUsageProtocol'
+  | 'maxConcurrentInvalid' | 'streamIdleTimeoutInvalid' | 'defaultContextWindowInvalid' | 'defaultMaxTokensInvalid'
   | 'modelIdRequired' | 'modelDuplicate' | 'modelContextInvalid' | 'modelMaxTokensInvalid'
   | 'modalityUnknown' | 'effortUnknown' | 'thinkingUnknown' | 'thinkingStyleUnknown'
   | 'imageAccountingWithoutImage' | 'imageBudgetInvalid'
@@ -119,7 +120,7 @@ export const en: Record<ServiceLiteKey, string> = {
   connectionFailed: 'Connection failed: {message}',
   connectionHint: 'Ask the drafted endpoint which models it serves before anything is stored. A blank key asks unauthenticated.',
   extraBody: 'Extra request body (JSON)',
-  extraBodyHint: 'Top-level fields added to every request. The harness-owned fields model, messages, stream, stream_options, tools, and system are refused.',
+  extraBodyHint: 'Top-level fields added to every request. Keys the harness owns — the conversation, streaming, tools, usage, and request-mode fields — are refused.',
   extraBodyInvalid: 'Enter a JSON object, or leave the field blank.',
   extraBodyReserved: 'This object carries a field the harness owns; remove it before saving.',
   thinkingAdaptive: 'Adaptive',
@@ -243,9 +244,12 @@ export const en: Record<ServiceLiteKey, string> = {
   protocolRequired: 'A wire protocol is required.',
   baseURLInvalid: 'The endpoint must be an http(s) URL.',
   credentialConflict: 'Name either a credential reference or an inline key, not both.',
+  credentialRefInvalid: 'A credential reference starts with a letter or underscore and carries only letters, digits, and underscores.',
   promptCachingProtocol: 'Prompt caching is only carried by the Anthropic Messages protocol.',
   includeUsageProtocol: 'Streamed usage is only requested by the OpenAI chat-completions protocol.',
   maxConcurrentInvalid: 'Enter a positive whole number.',
+  streamIdleTimeoutInvalid: 'Enter a positive number of milliseconds no greater than 2147483647.',
+  defaultContextWindowInvalid: 'Enter a positive whole number of tokens.',
   defaultMaxTokensInvalid: 'Enter a positive whole number of tokens.',
   modelIdRequired: 'A model id is required.',
   modelDuplicate: 'The model "{model}" is declared twice.',
@@ -351,7 +355,7 @@ export const zh: Record<ServiceLiteKey, string> = {
   connectionFailed: '连接失败：{message}',
   connectionHint: '在写入任何内容之前，询问草稿里的端点提供哪些模型。密钥留空则以未认证方式询问。',
   extraBody: '额外请求体（JSON）',
-  extraBodyHint: '添加到每次请求顶层的字段。harness 自己持有的 model、messages、stream、stream_options、tools 和 system 会被拒绝。',
+  extraBodyHint: '添加到每次请求顶层的字段。harness 自己持有的字段（对话、流式、工具、usage 与请求模式）会被拒绝。',
   extraBodyInvalid: '请输入 JSON 对象，或留空。',
   extraBodyReserved: '这个对象包含 harness 自己持有的字段；请先移除再保存。',
   thinkingAdaptive: '自适应',
@@ -475,9 +479,12 @@ export const zh: Record<ServiceLiteKey, string> = {
   protocolRequired: '必须指定线协议。',
   baseURLInvalid: '端点必须是 http(s) URL。',
   credentialConflict: '凭据引用与内联密钥只能二选一。',
+  credentialRefInvalid: '凭据引用须以字母或下划线开头，且只能包含字母、数字和下划线。',
   promptCachingProtocol: '只有 Anthropic Messages 协议会携带 prompt caching。',
   includeUsageProtocol: '只有 OpenAI chat-completions 协议会请求流式 usage。',
   maxConcurrentInvalid: '请输入正整数。',
+  streamIdleTimeoutInvalid: '请输入大于 0 且不超过 2147483647 的毫秒数。',
+  defaultContextWindowInvalid: '请输入正整数的 token 数。',
   defaultMaxTokensInvalid: '请输入正整数的 token 数。',
   modelIdRequired: '模型 id 不能为空。',
   modelDuplicate: '模型「{model}」重复声明。',

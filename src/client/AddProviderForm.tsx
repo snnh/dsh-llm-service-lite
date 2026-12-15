@@ -20,10 +20,12 @@ import {
   problemText,
   routeIdProblem,
   suggestedRoute,
+  webUrl,
   type PresetId,
 } from './model.ts'
 import type {
   ClientProvider,
+  ConnectionReport,
   DiscoveryOutcome,
   DiscoveryRequest,
   InterfaceType,
@@ -78,13 +80,6 @@ const PRESET_DESCRIPTION: Readonly<Record<PresetId, ServiceLiteKey>> = {
   custom: 'presetCustomHint',
 }
 
-/** What the last connection test learned about the draft. */
-type ProbeReport =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'busy' }
-  | { readonly kind: 'ok'; readonly count: number; readonly latencyMs: number }
-  | { readonly kind: 'failed'; readonly message: string }
-
 /** Props the add-provider card receives. */
 export interface AddProviderFormProps {
   /** Page dictionary. */
@@ -113,16 +108,6 @@ function isAsyncAdd(
   return typeof (outcome as { then?: unknown } | undefined)?.then === 'function'
 }
 
-/** Whether a typed endpoint is one the adapter may be pointed at. */
-function isHttpUrl(value: string): boolean {
-  try {
-    const protocol = new URL(value).protocol
-    return protocol === 'http:' || protocol === 'https:'
-  } catch (_invalidUrl) {
-    return false
-  }
-}
-
 /**
  * Render the collapsed add button or the open builder card.
  * @param props - the dictionary, the taken routes, and the create callback.
@@ -137,7 +122,7 @@ export function AddProviderForm(props: AddProviderFormProps): ReactNode {
   const [interfaceType, setInterfaceType] = useState<InterfaceType>('openai-chat-completions')
   const [baseURL, setBaseURL] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
-  const [probe, setProbe] = useState<ProbeReport>({ kind: 'idle' })
+  const [probe, setProbe] = useState<ConnectionReport>({ kind: 'idle' })
   const [busy, setBusy] = useState(false)
   const [committed, setCommitted] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
@@ -146,7 +131,7 @@ export function AddProviderForm(props: AddProviderFormProps): ReactNode {
   const problem = routeIdProblem(candidate, props.providers)
   const suggested = suggestedRoute(preset, props.providers)
   const normalizedBaseURL = baseURL.trim()
-  const baseUrlInvalid = normalizedBaseURL.length > 0 && !isHttpUrl(normalizedBaseURL)
+  const baseUrlInvalid = normalizedBaseURL.length > 0 && !webUrl(normalizedBaseURL)
   const keyValue = keyDraft.trim()
   const keyRef = deriveKeyRef(candidate.length === 0 ? 'provider' : candidate)
   const ready = candidate.length > 0 && problem === undefined && !baseUrlInvalid

@@ -1,7 +1,7 @@
 /**
- * The credential check this plugin now owns: the harness dropped
- * `assertUsableApiKey` in `0.2.3-alpha.2`, and a key still has to be trimmed,
- * judged against what an HTTP header can carry, and kept out of the message.
+ * The credential check this plugin now owns: the harness no longer exports
+ * `assertUsableApiKey`, and a key still has to be trimmed, judged against what
+ * an HTTP header can carry, and kept out of the message.
  */
 import { describe, expect, it } from 'vitest'
 import { assertUsableApiKey, normalizeApiKey } from '../src/api-key.ts'

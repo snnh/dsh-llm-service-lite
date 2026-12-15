@@ -10,31 +10,46 @@
  * @module @snnh/dsh-llm-service-lite/client/ui
  */
 
-import { createContext, useContext, useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useInsertionEffect, useState, type CSSProperties, type ReactNode } from 'react'
 
 /** Layout styles that do not need a stylesheet class. */
 export const styles: Readonly<Record<string, CSSProperties>> = {
-  inline: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
-  between: { display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
-  grid2: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 },
-  field: { display: 'grid', gap: 4 },
-  muted: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary, #888)' },
-  mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 },
   grow: { flex: 1 },
+}
+
+/** Attribute marking the one stylesheet element this plugin inserts per document. */
+const STYLE_ATTRIBUTE = 'data-dsh-llm-service-lite-style'
+
+/**
+ * Insert the shared stylesheet into a document once.
+ *
+ * Exposed apart from {@link PageStyle} so the dedupe can be tested without a
+ * DOM: the second call finds the element the first appended and does nothing.
+ * @param doc - the document to hold the stylesheet.
+ */
+export function ensurePageStyle(doc: Pick<Document, 'querySelector' | 'createElement' | 'head'>): void {
+  if (doc.querySelector(`style[${STYLE_ATTRIBUTE}]`) !== null) return
+  const style = doc.createElement('style')
+  style.setAttribute(STYLE_ATTRIBUTE, '')
+  style.textContent = PAGE_CSS
+  doc.head.appendChild(style)
 }
 
 /**
  * The one scoped stylesheet a surface renders with its page.
  *
- * Mount it at a surface **root**, never in a card or field group: the sheet is
- * ~15 kB of rules, and a copy per card would re-parse it for every provider the
- * page shows. The three surfaces this plugin adds — the row configuration page,
- * the Models page's provider card seat, and its footer seat — each render it
- * once, and everything they nest inherits it.
- * @returns the style element.
+ * Every surface renders it — the row configuration page, the Models page's
+ * provider card seat and its footer seat — and each card of a page may render
+ * it too: the sheet is ~15 kB of rules, so it is inserted into the document
+ * once during commit, before paint, and every later mount finds that copy.
+ * A server render emits no element; the sheet lives in the document head.
+ * @returns nothing.
  */
 export function PageStyle(): ReactNode {
-  return <style>{PAGE_CSS}</style>
+  useInsertionEffect(() => {
+    if (typeof document !== 'undefined') ensurePageStyle(document)
+  }, [])
+  return null
 }
 
 const PAGE_CSS = `
@@ -74,7 +89,6 @@ const PAGE_CSS = `
   border-radius: 12px;
   background: var(--dsl-bg);
 }
-.dsl-card--flat { padding: 0; border: 0; background: transparent; }
 .dsl-card-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .dsl-card-title { font-size: 13px; font-weight: 650; }
 .dsl-card-sub { margin-top: 2px; font-size: 12px; color: var(--dsl-muted); }
@@ -85,8 +99,6 @@ const PAGE_CSS = `
 .dsl-section-hint { font-size: 12px; color: var(--dsl-muted); }
 
 .dsl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.dsl-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.dsl-span-2 { grid-column: 1 / -1; }
 .dsl-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dsl-stack { display: grid; gap: 3px; }
 
@@ -151,7 +163,6 @@ const PAGE_CSS = `
 .dsl-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsl-danger) 10%, transparent); }
 .dsl-btn--ghost { color: var(--dsl-muted); }
 .dsl-btn--sm { height: 28px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
-.dsl-btn--icon { width: 30px; padding: 0; }
 
 .dsl-chip {
   display: inline-flex;
@@ -170,7 +181,6 @@ const PAGE_CSS = `
 .dsl-chip--on { border-color: color-mix(in srgb, var(--dsl-accent) 45%, transparent); background: color-mix(in srgb, var(--dsl-accent) 10%, transparent); color: var(--dsl-text); font-weight: 600; }
 .dsl-chip--success { border-color: color-mix(in srgb, var(--dsl-success) 40%, transparent); background: color-mix(in srgb, var(--dsl-success) 10%, transparent); color: var(--dsl-success); }
 .dsl-chip--danger { border-color: color-mix(in srgb, var(--dsl-danger) 40%, transparent); background: color-mix(in srgb, var(--dsl-danger) 8%, transparent); color: var(--dsl-danger); }
-.dsl-chip--solid { border-color: transparent; background: var(--dsl-text); color: var(--dsl-bg); }
 
 .dsl-pill {
   display: inline-flex;
@@ -315,7 +325,6 @@ const PAGE_CSS = `
 .dsl-add-hint { font-size: 11.5px; color: var(--dsl-muted); }
 
 .dsl-footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 2px; }
-.dsl-divider { height: 1px; background: var(--dsl-border-soft); }
 .dsl-code { padding: 1px 5px; border-radius: 5px; background: var(--dsl-bg-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
 .dsl-problems { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: 11.5px; }
 
@@ -327,7 +336,7 @@ const PAGE_CSS = `
 .dsl-details-body { display: grid; gap: 10px; padding: 0 12px 12px; }
 
 @media (max-width: 560px) {
-  .dsl-grid, .dsl-grid--three { grid-template-columns: minmax(0, 1fr); }
+  .dsl-grid { grid-template-columns: minmax(0, 1fr); }
   .dsl-provider-head { flex-wrap: wrap; }
   .dsl-provider-actions { width: 100%; justify-content: flex-start; }
   .dsl-add { align-items: flex-start; flex-direction: column; }
@@ -348,15 +357,13 @@ export function Field(props: {
   readonly error?: string | undefined
   /** Explicit id of the control, when the field is not wrapping it in a label. */
   readonly htmlFor?: string | undefined
-  /** Optional layout class. */
-  readonly className?: string | undefined
   /** The control. */
   readonly children: ReactNode
 }): ReactNode {
   const generated = useId()
   const id = props.htmlFor ?? generated
   return (
-    <div className={props.className ?? 'dsl-stack'}>
+    <div className="dsl-stack">
       <label htmlFor={id} className="dsl-label">{props.label}</label>
       <FieldIdContext.Provider value={id}>{props.children}</FieldIdContext.Provider>
       {props.error !== undefined
@@ -366,14 +373,12 @@ export function Field(props: {
   )
 }
 
-/** One titled section with an optional action in its header. */
+/** One titled section. */
 export function SectionCard(props: {
   /** Section title. */
   readonly title: string
   /** Optional description under the title. */
   readonly hint?: string | undefined
-  /** Optional action shown at the far edge. */
-  readonly action?: ReactNode
   /** The section body. */
   readonly children: ReactNode
 }): ReactNode {
@@ -385,7 +390,6 @@ export function SectionCard(props: {
           <h4 id={id} className="dsl-card-title">{props.title}</h4>
           {props.hint === undefined ? null : <p className="dsl-card-sub">{props.hint}</p>}
         </div>
-        {props.action}
       </div>
       <div className="dsl-card-body">{props.children}</div>
     </section>
@@ -402,12 +406,8 @@ export function TextInput(props: {
   readonly placeholder?: string | undefined
   /** Whether the control is read-only for the page. */
   readonly disabled?: boolean | undefined
-  /** Accessible name when no visible {@link Field} labels the control. */
-  readonly ariaLabel?: string | undefined
   /** Explicit control id, overriding the surrounding field's id. */
   readonly id?: string | undefined
-  /** Focus the input when it mounts (a freshly added model row). */
-  readonly autoFocus?: boolean | undefined
   /** Input type; `text` unless a password field or a URL is asked for. */
   readonly type?: 'text' | 'password' | 'url' | undefined
 }): ReactNode {
@@ -421,8 +421,6 @@ export function TextInput(props: {
       value={props.value}
       placeholder={props.placeholder ?? ''}
       disabled={props.disabled === true}
-      aria-label={props.ariaLabel}
-      autoFocus={props.autoFocus === true}
       autoComplete={props.type === 'password' ? 'new-password' : 'off'}
       onChange={(event) => { props.onChange(event.target.value) }}
     />
@@ -445,8 +443,6 @@ export function IntegerField(props: {
   readonly hint?: string | undefined
   /** Whether the control is read-only for the page. */
   readonly disabled?: boolean | undefined
-  /** Placeholder text. */
-  readonly placeholder?: string | undefined
 }): ReactNode {
   const id = useId()
   const [text, setText] = useState(() => (props.value === undefined ? '' : String(props.value)))
@@ -471,7 +467,6 @@ export function IntegerField(props: {
         inputMode="numeric"
         className="dsl-input"
         value={text}
-        placeholder={props.placeholder ?? ''}
         disabled={props.disabled === true}
         aria-invalid={!usable}
         onBlur={restore}
@@ -559,12 +554,10 @@ export function SelectField<T extends string>(props: {
   readonly unsetLabel?: string | undefined
   /** Whether the control is read-only for the page. */
   readonly disabled?: boolean | undefined
-  /** Secondary explanation. */
-  readonly hint?: string | undefined
 }): ReactNode {
   const id = useId()
   return (
-    <Field label={props.label} htmlFor={id} hint={props.hint}>
+    <Field label={props.label} htmlFor={id}>
       <select
         id={id}
         className="dsl-select"
@@ -599,8 +592,6 @@ export function ActionButton(props: {
   readonly small?: boolean | undefined
   /** Accessible label override. */
   readonly ariaLabel?: string | undefined
-  /** Id of the text that disambiguates a repeated action. */
-  readonly ariaDescribedBy?: string | undefined
   /** Disclosure state, for an Edit/Done toggle. */
   readonly ariaExpanded?: boolean | undefined
   /** The region the disclosure controls. */
@@ -618,7 +609,6 @@ export function ActionButton(props: {
       className={classes.join(' ')}
       disabled={props.disabled === true}
       aria-label={props.ariaLabel}
-      aria-describedby={props.ariaDescribedBy}
       aria-expanded={props.ariaExpanded}
       aria-controls={props.ariaControls}
       onClick={props.onClick}
@@ -635,14 +625,13 @@ export function Chip(props: {
   /** Whether the chip reads as active. */
   readonly on?: boolean | undefined
   /** Optional tone override. */
-  readonly tone?: 'neutral' | 'success' | 'danger' | 'solid' | undefined
+  readonly tone?: 'neutral' | 'success' | 'danger' | undefined
   /** Optional title for the hover tooltip. */
   readonly title?: string | undefined
 }): ReactNode {
   const classes = ['dsl-chip']
   if (props.tone === 'success') classes.push('dsl-chip--success')
   else if (props.tone === 'danger') classes.push('dsl-chip--danger')
-  else if (props.tone === 'solid') classes.push('dsl-chip--solid')
   else if (props.on === true) classes.push('dsl-chip--on')
   return <span className={classes.join(' ')} title={props.title}>{props.children}</span>
 }

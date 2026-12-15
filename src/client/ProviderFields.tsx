@@ -11,6 +11,7 @@ import type { ServiceLiteKey } from './locales.ts'
 import { deriveKeyRef, extraBodyFailure, parseExtraBody, spellExtraBody } from './model.ts'
 import type {
   ClientProvider,
+  ConnectionReport,
   DiscoveryOutcome,
   DiscoveryRequest,
   InterfaceType,
@@ -56,13 +57,6 @@ export interface ProviderFieldsProps {
   /** Report whether the extra-body text currently blocks a save. */
   readonly onExtraBodyValidity?: ((invalid: boolean) => void) | undefined
 }
-
-/** What the connection test last reported. */
-type ConnectionReport =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'busy' }
-  | { readonly kind: 'ok'; readonly count: number; readonly latencyMs: number }
-  | { readonly kind: 'failed'; readonly message: string }
 
 /**
  * Render one provider's fields.
@@ -307,10 +301,9 @@ function CredentialInput(props: {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ readonly kind: 'ok' | 'error'; readonly text: string } | undefined>(undefined)
-  useEffect(() => {
-    setValue('')
-    setNotice(undefined)
-  }, [props.refName])
+  // The input keeps what was typed while the reference name is edited beside
+  // it: only a successful store clears it, so naming the variable after
+  // pasting the key no longer wipes the key before it can be stored.
   const store = async (): Promise<void> => {
     const secret = value.trim()
     if (secret.length === 0) return

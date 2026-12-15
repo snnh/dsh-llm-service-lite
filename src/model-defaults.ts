@@ -7,7 +7,7 @@
  * mainstream families, so a bare `models: [{ id: deepseek-v4-flash }]` is
  * usable without restating what the family already implies.
  *
- * Three rules govern every entry:
+ * Four rules govern every entry:
  *
  * 1. **A profile always wins.** These are defaults, not capabilities: a
  *    profile field that states an answer keeps it, and the table only fills
@@ -100,7 +100,7 @@ export interface ModelDefaultsRequest {
 }
 
 /** One family's researched defaults, keyed by model-id patterns. */
-export interface ModelDefaultRule {
+interface ModelDefaultRule {
   /** Stable family slug, surfaced in diagnostics when a default is applied. */
   readonly family: string
   /** Model-id patterns this rule claims; the first matching rule wins. */
@@ -765,13 +765,26 @@ const LIBRARY_RULES: readonly ModelDefaultRule[] = LIBRARY_FAMILY_DEFAULTS.map(e
 const RULES: readonly ModelDefaultRule[] = [...MODEL_DEFAULT_RULES, ...LIBRARY_RULES]
 
 /**
+ * Memo of resolved rules: every request resolves a model id through the rule
+ * table, and a route serving ids it never enumerated would otherwise re-scan
+ * every pattern per call. Bounded so an endless stream of distinct ids cannot
+ * grow it without limit; clearing drops the cache rather than slowing lookups.
+ */
+const RULE_CACHE = new Map<string, ModelDefaultRule | undefined>()
+const RULE_CACHE_LIMIT = 512
+
+/**
  * The rule that speaks for one model, or nothing when no family matches.
  * @param modelId - the model id as the profile spells it, in any provider naming.
  * @returns the first matching rule: this repository's research, then the library's preset.
  */
 export function modelDefaultRuleOf(modelId: string): ModelDefaultRule | undefined {
+  if (RULE_CACHE.has(modelId)) return RULE_CACHE.get(modelId)
   const spellings = idSpellingsOf(modelId)
-  return RULES.find(rule => rule.match.some(pattern => spellings.some(id => pattern.test(id))))
+  const rule = RULES.find(entry => entry.match.some(pattern => spellings.some(id => pattern.test(id))))
+  if (RULE_CACHE.size >= RULE_CACHE_LIMIT) RULE_CACHE.clear()
+  RULE_CACHE.set(modelId, rule)
+  return rule
 }
 
 /**

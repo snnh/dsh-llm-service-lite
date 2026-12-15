@@ -116,7 +116,10 @@ credential service, export it in the launching environment, or keep it in the
 harness home's `.env`. The reference is resolved on every request, and a named
 reference that resolves to nothing fails the request with `MISSING_CREDENTIAL`
 instead of sending it unauthenticated. A profile imported verbatim from OWCode
-may keep its inline `apiKey`.
+may keep its inline `apiKey`; it is judged by the same rule before it reaches a
+header — surrounding whitespace is trimmed, and a blank or non-header value is
+refused with `INVALID_CREDENTIAL` naming the setting instead of sending the
+request unauthenticated.
 
 Mount it exactly once. When a composition already carries an `llm-service-lite`
 row (the archived [dsh-lite](https://github.com/snnh/dsh-lite) fork's `dsh-base`
@@ -525,9 +528,11 @@ it owns is the seam around them:
 - **Requests.** `src/request.ts` carries the harness's durable blocks into the
   library's message list, and does the repair a session log needs before any
   endpoint reads it: a call nothing answered is answered with a placeholder, an
-  orphan result is dropped, a repeated call id collapses to its first
-  occurrence, a repeated result keeps its first, and an unparseable argument
-  string becomes `{}`. The leading system turn becomes the request's system
+  orphan result is dropped, a call id repeated inside one turn collapses to its
+  first occurrence while an id a later turn reuses gets a distinct outgoing id
+  so both calls and their results survive, a repeated result for a call keeps
+  its first, and an unparseable argument string becomes `{}`. The leading
+  system turn becomes the request's system
   prompt; a later `system` or `developer` turn keeps its position as a system
   message, with tool additions and removals as the library's `toolChanges`
   reference list.

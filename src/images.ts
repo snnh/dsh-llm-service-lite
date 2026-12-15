@@ -1,11 +1,11 @@
 /**
- * Request-image preparation for the chat-completions wire.
+ * Request-image preparation for every wire this adapter serves.
  *
  * One retained occurrence becomes one deterministic request version, read from
- * the attachment provider and encoded per attachment id, so two occurrences of
- * the same image cost one read. The request carries the encoded bytes beside
- * their media type, which is the one form that needs no reachable host and no
- * upload step.
+ * the attachment provider once per attachment id, so two occurrences of the
+ * same image cost one read and one encode. The request carries the encoded
+ * bytes beside their media type, which is the one form that needs no reachable
+ * host and no upload step.
  *
  * The route's accumulated size is checked against the shared budget vocabulary
  * before anything is encoded. An over-budget request fails with

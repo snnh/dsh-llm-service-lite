@@ -242,6 +242,25 @@ describe('profile validation', () => {
     expect(refused({ headers: { 'bad header': 'value' } })).toMatch(/not valid for Fetch/)
   })
 
+  it('refuses prototype-reaching keys in extraBody and headers', () => {
+    const extraBody = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>
+    expect(() => resolveProfiles({
+      gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', extraBody },
+    })).toThrow(/extraBody field "__proto__" is not a plain JSON field/)
+    for (const key of ['constructor', 'prototype']) {
+      expect(() => resolveProfiles({
+        gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', extraBody: { [key]: 1 } },
+      }), key).toThrow(new RegExp(`extraBody field "${key}" is not a plain JSON field`, 'u'))
+    }
+    const headers = JSON.parse('{"__proto__":"x","Constructor":"y"}') as Record<string, string>
+    expect(() => resolveProfiles({
+      gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', headers },
+    })).toThrow(/header "__proto__" is not a plain header name/)
+    expect(() => resolveProfiles({
+      gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', headers: { Constructor: 'y' } },
+    })).toThrow(/header "Constructor" is not a plain header name/)
+  })
+
   it('refuses duplicate and invalid model entries', () => {
     expect(refused({ models: [{ id: 'm' }, { id: 'm' }] })).toMatch(/declares model "m" twice/)
     expect(refused({ models: [{ id: '' }] })).toMatch(/empty id/)
@@ -499,6 +518,9 @@ describe('profile validation', () => {
     }))
     expect(resolvedCatalog({ catalog: file }).models.map(model => model.id)).toEqual(['file-model'])
     expect(() => resolvedCatalog({ catalog: join(file, 'missing.json') })).toThrow(/cannot be read/)
+    // A catalog path that names a directory (or any non-regular file) is refused
+    // without being read: opening a FIFO there would block the event loop.
+    expect(() => resolvedCatalog({ catalog: join(file, '..') })).toThrow(/not a regular file/)
     const deferred = resolveProfiles(
       { gateway: { catalog: join(file, 'missing.json') } },
       'deferred',

@@ -15,10 +15,12 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
 }))
 
 import { ServiceLitePage, type ServiceLitePageProps } from '../src/client/ServiceLitePage.tsx'
+import { ensurePageStyle } from '../src/client/ui.tsx'
 import type { ClientConfig, ServiceLitePageSnapshot } from '../src/client/types.ts'
 
 /** A ready page snapshot with the given overrides. */
 function pageState(overrides: Partial<ServiceLitePageSnapshot> = {}): ServiceLitePageSnapshot {
+  const draft = overrides.draft ?? { providers: {} }
   return {
     available: true,
     writable: true,
@@ -26,9 +28,10 @@ function pageState(overrides: Partial<ServiceLitePageSnapshot> = {}): ServiceLit
     invalid: false,
     saving: false,
     failed: false,
-    draft: { providers: {} },
+    draft,
     problems: [],
     conflicted: false,
+    removableRoutes: Object.keys(draft.providers),
     ...overrides,
   }
 }
@@ -100,9 +103,9 @@ describe('ServiceLitePage', () => {
     expect(html).toContain('providersTitle')
   })
 
-  it('renders one stylesheet for the whole page, however many cards it shows', () => {
-    // The sheet is ~15 kB of rules; a copy per card would re-parse it for every
-    // provider on the page and again for every field group inside one.
+  it('renders every provider card without repeating the stylesheet per card', () => {
+    // The sheet is ~15 kB of rules and is inserted into the document once during
+    // commit, so a page with many cards does not emit or parse a copy per card.
     const config: ClientConfig = {
       providers: {
         alpha: { interfaceType: 'openai-chat-completions', models: [{ id: 'a' }] },
@@ -111,7 +114,30 @@ describe('ServiceLitePage', () => {
       },
     }
     const html = render(pageState({ draft: config }), 'page')
-    expect(html.match(/<style>/gu) ?? []).toHaveLength(1)
+    expect(html).toContain('alpha')
+    expect(html).toContain('beta')
+    expect(html).toContain('gamma')
+    expect(html).not.toContain('<style')
+  })
+
+  it('inserts the shared stylesheet once per document', () => {
+    const appended: { textContent: string; setAttribute: (name: string, value: string) => void }[] = []
+    const doc = {
+      querySelector: () => appended[0] ?? null,
+      createElement: () => ({
+        textContent: '',
+        setAttribute: (_name: string, _value: string) => {},
+      }),
+      head: {
+        appendChild: (node: { textContent: string; setAttribute: (name: string, value: string) => void }) => {
+          appended.push(node)
+        },
+      },
+    } as unknown as Document
+    ensurePageStyle(doc)
+    ensurePageStyle(doc)
+    expect(appended).toHaveLength(1)
+    expect(appended[0]?.textContent).toContain('.dsl-root')
   })
 
   it('lists a validation problem with its path and message before a save', () => {

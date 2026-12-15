@@ -199,6 +199,15 @@ export function llmApiConfigOf(profile: ResolvedOwcProviderProfile, apiKey: stri
   }
 }
 
+/**
+ * On-demand model declarations one live route instance may accumulate beyond
+ * the models its profile lists. A profile may leave its list empty and serve
+ * any id a session names, but each new id rewrites the library configuration
+ * and stays for the instance's lifetime, so an unbounded stream of ids would
+ * grow without limit; past this cap the id must be declared in the profile.
+ */
+const MAX_DECLARED_MODELS = 128
+
 /** One live route instance and the configuration it currently serves. */
 interface RouteInstance {
   /** Credential the instance was built with. */
@@ -220,6 +229,13 @@ interface RouteInstance {
  */
 function declare(instance: RouteInstance, profile: ResolvedOwcProviderProfile, model: ResolvedOwcModel): void {
   if (instance.declared.has(model.id)) return
+  if (instance.declared.size >= profile.models.length + MAX_DECLARED_MODELS) {
+    throw new LlmError(
+      `llm-service-lite: provider "${profile.provider}" has already declared ${String(MAX_DECLARED_MODELS)}`
+      + ` on-demand models; list model "${model.id}" in the profile to serve it`,
+      'INVALID_CONFIG',
+    )
+  }
   const config: LLMConfig = {
     ...instance.config,
     models: [...instance.config.models ?? [], modelConfigOf(profile, model)],
@@ -243,7 +259,7 @@ function declare(instance: RouteInstance, profile: ResolvedOwcProviderProfile, m
  * the library takes it through `CreateOptions` and uses it for every request of
  * the instance it builds.
  */
-export interface LlmApiRuntimeOptions {
+interface LlmApiRuntimeOptions {
   /** Transport override handed to every instance. */
   readonly fetch?: typeof fetch
 }

@@ -19,7 +19,7 @@ import type { EffortLevel, ThinkingMode } from './config.ts'
 import { modelOf, type ResolvedOwcModel, type ResolvedOwcProviderProfile } from './profiles.ts'
 
 /** One selectable reasoning level: either a declared effort or a declared thinking mode. */
-export type ReasoningLevel = EffortLevel | ThinkingMode
+type ReasoningLevel = EffortLevel | ThinkingMode
 
 /** Human-readable labels for the levels the adapter offers. */
 const LEVEL_LABELS: Readonly<Record<string, string>> = {
@@ -44,7 +44,7 @@ const LEVEL_LABELS: Readonly<Record<string, string>> = {
  * @param model - resolved model facts.
  * @returns selectable levels, empty when the model exposes no reasoning control.
  */
-export function reasoningLevels(model: ResolvedOwcModel): readonly ReasoningLevel[] {
+function reasoningLevels(model: ResolvedOwcModel): readonly ReasoningLevel[] {
   if (model.effort.length > 0) return model.effort
   return model.thinking
 }
@@ -93,7 +93,7 @@ export function reasoningLevelFor(model: ResolvedOwcModel, requested: string | u
  * see.
  * @returns the one output modality every route here declares.
  */
-export function outputModalitiesOf(): readonly ModelModality[] {
+function outputModalitiesOf(): readonly ModelModality[] {
   return ['text']
 }
 
@@ -104,12 +104,12 @@ export function outputModalitiesOf(): readonly ModelModality[] {
  * `LlmModelInfo` has no such member, and an upstream consumer ignores the
  * property rather than reading a text-only model as multimodal.
  */
-export type ModelInfoWithOutput = LlmModelInfo & {
+type ModelInfoWithOutput = LlmModelInfo & {
   readonly outputModalities?: readonly ModelModality[]
 }
 
 /** The resolved-model counterpart of {@link ModelInfoWithOutput}. */
-export type ResolvedModelInfoWithOutput = LlmResolvedModelInfo & {
+type ResolvedModelInfoWithOutput = LlmResolvedModelInfo & {
   readonly outputModalities?: readonly ModelModality[]
 }
 
@@ -122,7 +122,7 @@ export type ResolvedModelInfoWithOutput = LlmResolvedModelInfo & {
  * @param model - resolved model facts.
  * @returns the seam's model info.
  */
-export function catalogInfo(profile: ResolvedOwcProviderProfile, model: ResolvedOwcModel): ModelInfoWithOutput {
+function catalogInfo(profile: ResolvedOwcProviderProfile, model: ResolvedOwcModel): ModelInfoWithOutput {
   return {
     provider: profile.provider,
     id: model.id,

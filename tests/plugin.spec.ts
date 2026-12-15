@@ -234,6 +234,55 @@ describe('owc profiles plugin', () => {
     expect(upstream.bodies).toEqual([])
   })
 
+  it('refuses a blank inline apiKey instead of sending anonymously', async () => {
+    const upstream = await mockProvider((response) => { textTurn(response) })
+    running.push(upstream)
+    const ctx = await harness({
+      gateway: {
+        interfaceType: 'openai-chat-completions',
+        baseURL: upstream.url,
+        apiKey: '   ',
+        models: [{ id: 'm' }],
+      },
+    })
+    const chunks = []
+    for await (const chunk of ctx.llm.stream({
+      provider: 'gateway',
+      model: 'm',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    })) {
+      chunks.push(chunk)
+    }
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'finish',
+      reason: { kind: 'error', failure: { code: 'INVALID_CREDENTIAL' } },
+    })
+    expect(upstream.bodies).toEqual([])
+  })
+
+  it('trims a padded inline apiKey before it reaches the wire', async () => {
+    const upstream = await mockProvider((response) => { textTurn(response) })
+    running.push(upstream)
+    const ctx = await harness({
+      gateway: {
+        interfaceType: 'openai-chat-completions',
+        baseURL: upstream.url,
+        apiKey: '  sk-inline  ',
+        models: [{ id: 'm' }],
+      },
+    })
+    const chunks = []
+    for await (const chunk of ctx.llm.stream({
+      provider: 'gateway',
+      model: 'm',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    })) {
+      chunks.push(chunk)
+    }
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect(upstream.headers[0]?.authorization).toBe('Bearer sk-inline')
+  })
+
   it('answers model discovery for a configured route from its endpoint', async () => {
     const upstream = await mockProvider((response, body) => {
       if (body.model === undefined) {

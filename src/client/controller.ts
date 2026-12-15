@@ -14,15 +14,8 @@
 
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsFormPathOp, SettingsFormScope } from '@deepseek-ai/dsh-client-ui-primitives'
-import {
-  EDITABLE_PROVIDER_FIELDS,
-  FIELD_DEFAULTS,
-  cleanConfig,
-  providersOf,
-  sameConfig,
-  storedField,
-  validateConfig,
-} from './model.ts'
+import { providersOf, sameConfig, validateConfig } from './model.ts'
+import { providerOps, removeProviderOps } from './provider-ops.ts'
 import {
   emptyConfig,
   type ClientConfig,
@@ -55,47 +48,39 @@ interface ConfigSnapshot {
  * The minimal path operations moving the stored user layer from the read
  * document to the staged one.
  *
- * A field equal to the value the composition layer already supplies is
- * cleared rather than written, so an untouched profile keeps inheriting from
- * `cordis.patch.yml`; a field the page never shows (headers, extraBody,
- * catalog, ...) is left as stored.
+ * Each route goes through the same per-route rules the Models page's card uses
+ * (`providerOps`): a field untouched against the user layer needs no write, a
+ * field put back to the value the composition layer already supplies clears
+ * its redundant user-layer entry, and a route may only be dropped when the
+ * user layer is its sole declaration. A field the page never shows (headers,
+ * extraBody, catalog, ...) is left as stored.
  * @param current - section value the draft was seeded from.
  * @param base - composition layer under the user layer.
+ * @param user - raw user layer as stored.
  * @param draft - the staged document.
  * @returns ordered path operations; empty when the draft stores what is stored.
  */
-export function diffConfigOps(current: ClientConfig, base: unknown, draft: ClientConfig): SettingsFormPathOp[] {
+export function diffConfigOps(
+  current: ClientConfig,
+  base: unknown,
+  user: unknown,
+  draft: ClientConfig,
+): SettingsFormPathOp[] {
   const ops: SettingsFormPathOp[] = []
   const baseProviders = providersOf(base)
-  const routes = new Set([...Object.keys(current.providers), ...Object.keys(draft.providers)])
+  const userProviders = providersOf(user)
+  const routes = new Set([
+    ...Object.keys(current.providers),
+    ...Object.keys(draft.providers),
+    ...Object.keys(userProviders),
+  ])
   for (const route of routes) {
     const next = draft.providers[route]
     if (next === undefined) {
-      if (current.providers[route] !== undefined) ops.push({ op: 'unset', path: ['providers', route] })
+      ops.push(...removeProviderOps(route, base, user))
       continue
     }
-    if (current.providers[route] === undefined) {
-      // A newly declared route is written whole; the schema fills its defaults.
-      const cleaned = cleanConfig({ providers: { [route]: next } }).providers[route]
-      if (cleaned !== undefined) ops.push({ op: 'set', path: ['providers', route], value: cleaned })
-      continue
-    }
-    const baseProfile = baseProviders[route]
-    for (const field of EDITABLE_PROVIDER_FIELDS) {
-      const nextValue = storedField(field, next[field])
-      const baseValue = storedField(field, baseProfile?.[field])
-      if (sameConfig(nextValue, baseValue)) {
-        // Inheriting already: drop any redundant user-layer entry.
-        if (baseValue !== undefined) ops.push({ op: 'unset', path: ['providers', route, field] })
-        continue
-      }
-      if (nextValue === undefined) {
-        ops.push({ op: 'unset', path: ['providers', route, field] })
-        continue
-      }
-      if (baseValue === undefined && sameConfig(nextValue, FIELD_DEFAULTS[field])) continue
-      ops.push({ op: 'set', path: ['providers', route, field], value: nextValue })
-    }
+    ops.push(...providerOps(route, current.providers[route], baseProviders[route], userProviders[route], next))
   }
   return ops
 }
@@ -109,6 +94,8 @@ export class ServiceLitePageController {
   private conflicted = false
   private disposed = false
   private saveGeneration = 0
+  private cachedProblems: { readonly draft: ClientConfig; readonly problems: readonly ProfileProblem[] } | undefined
+  private cachedStored: { readonly value: ClientConfig | undefined; readonly text: string | undefined } | undefined
   private readonly store: SnapshotStore<ServiceLitePageSnapshot>
   private readonly unsubscribe: () => void
 
@@ -163,12 +150,6 @@ export class ServiceLitePageController {
     return this.snapshot().value ?? emptyConfig()
   }
 
-  private staged(): ClientConfig {
-    this.draft ??= structuredClone(this.current())
-    this.draftRevision ??= this.snapshot().revision
-    return this.draft
-  }
-
   private edit(update: (draft: ClientConfig) => ClientConfig): void {
     const snapshot = this.snapshot()
     if (this.disposed || !snapshot.writable || this.saving) return
@@ -176,7 +157,9 @@ export class ServiceLitePageController {
     // loaded yet would freeze the page on a draft the Host never sent.
     if (snapshot.value === undefined) return
     this.failed = false
-    this.draft = update(structuredClone(this.staged()))
+    // One clone per edit, handed to the update so it stages detachably.
+    this.draft = update(structuredClone(this.draft ?? this.current()))
+    this.draftRevision ??= snapshot.revision
     this.publish()
   }
 
@@ -208,7 +191,7 @@ export class ServiceLitePageController {
     this.saving = true
     this.failed = false
     this.publish()
-    const ops = diffConfigOps(this.current(), snapshot.base, draft)
+    const ops = diffConfigOps(this.current(), snapshot.base, snapshot.user, draft)
     try {
       if (ops.length === 0) {
         this.draft = undefined
@@ -234,20 +217,40 @@ export class ServiceLitePageController {
     }
   }
 
+  /** validateConfig memoized by draft identity: publishing also runs on save state, not only on edits. */
+  private problemsOf(draft: ClientConfig): readonly ProfileProblem[] {
+    if (this.cachedProblems?.draft !== draft) {
+      this.cachedProblems = { draft, problems: validateConfig(draft) }
+    }
+    return this.cachedProblems.problems
+  }
+
+  /** Whether the staged document equals the stored value; the stored side's JSON is reused across edits. */
+  private sameAsStored(draft: ClientConfig, stored: ClientConfig | undefined): boolean {
+    const storedText = this.cachedStored !== undefined && this.cachedStored.value === stored
+      ? this.cachedStored.text
+      : JSON.stringify(stored)
+    this.cachedStored = { value: stored, text: storedText }
+    return JSON.stringify(draft) === storedText
+  }
+
   private projection(): ServiceLitePageSnapshot {
     const snapshot = this.snapshot()
     const draft = this.draft ?? snapshot.value ?? emptyConfig()
-    const problems: readonly ProfileProblem[] = validateConfig(draft)
+    const problems = this.problemsOf(draft)
+    const baseProviders = providersOf(snapshot.base)
     return {
       available: snapshot.status === 'ready',
       writable: snapshot.writable,
-      dirty: this.draft !== undefined && !sameConfig(this.draft, snapshot.value),
+      dirty: this.draft !== undefined && !this.sameAsStored(this.draft, snapshot.value),
       invalid: problems.length > 0,
       saving: this.saving,
       failed: this.failed,
       draft,
       problems,
       conflicted: this.conflicted,
+      // A route the composition layer declares is not the user's to drop here.
+      removableRoutes: Object.keys(draft.providers).filter(route => baseProviders[route] === undefined),
     }
   }
 

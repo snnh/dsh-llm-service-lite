@@ -257,4 +257,14 @@ describe('instance lifetime', () => {
     runtime.instanceFor(profile, undefined, modelOf(profile, 'late'))
     expect(llm.models()).toHaveLength(before)
   })
+
+  it('caps the on-demand declarations one instance accumulates', () => {
+    const runtime = new LlmApiRuntime()
+    const profile = profileOf({ models: [] })
+    for (let index = 0; index < 128; index += 1) {
+      runtime.instanceFor(profile, undefined, modelOf(profile, `on-demand-${String(index)}`))
+    }
+    expect(() => runtime.instanceFor(profile, undefined, modelOf(profile, 'one-too-many')))
+      .toThrowError(/on-demand models; list model "one-too-many" in the profile/u)
+  })
 })

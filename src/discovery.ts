@@ -141,40 +141,55 @@ function unreadableListing(failure: LlmError): LlmError {
   )
 }
 
+/** How long one interrogation may take before the caller is told it timed out. */
+const DISCOVERY_TIMEOUT_MS = 15_000
+
 /**
- * Settle one library promise, or fail as soon as the caller cancels.
+ * Settle one library promise, or fail as soon as the caller cancels or the
+ * interrogation runs past its ceiling.
  *
  * The library's discovery call takes no signal, so cancellation is observed
- * here: the caller's turn must not wait on an endpoint it already abandoned.
+ * here: the caller's turn must not wait on an endpoint it already abandoned,
+ * and an endpoint that never answers is given up on instead of holding the
+ * caller forever. The underlying request still settles in the background and
+ * its outcome is observed rather than left as an unhandled rejection.
  *
  * @param work - the library call.
  * @param signal - caller cancellation.
  * @returns the call's result.
- * @throws LlmError `ABORTED` when the caller cancelled first.
+ * @throws LlmError `ABORTED` when the caller cancelled first, `TIMEOUT` when the ceiling passed.
  */
 function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return work
-  if (signal.aborted) {
-    // The request was already under way when the caller left: it still settles,
-    // so its outcome is observed here rather than left to surface as an
-    // unhandled rejection in the host's process.
-    void work.catch(() => {})
-    return Promise.reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED'))
-  }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => {
-      reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED'))
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (settle: () => void): void => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      settle()
     }
-    signal.addEventListener('abort', onAbort, { once: true })
+    const onAbort = (): void => {
+      finish(() => { reject(new LlmError('llm-service-lite: model discovery was cancelled', 'ABORTED')) })
+    }
+    if (signal?.aborted === true) {
+      onAbort()
+      return
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    timer = setTimeout(() => {
+      finish(() => {
+        reject(new LlmError(
+          `llm-service-lite: model discovery timed out after ${String(DISCOVERY_TIMEOUT_MS)} ms`,
+          'TIMEOUT',
+        ))
+      })
+    }, DISCOVERY_TIMEOUT_MS)
+    timer.unref()
     work.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(value)
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(error)
-      },
+      (value) => { finish(() => { resolve(value) }) },
+      (error: unknown) => { finish(() => { reject(error) }) },
     )
   })
 }

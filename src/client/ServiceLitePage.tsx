@@ -130,6 +130,7 @@ export function ServiceLitePage(props: ServiceLitePageProps): ReactNode {
                 provider={provider}
                 t={t}
                 disabled={disabled}
+                removable={state.removableRoutes.includes(route)}
                 onPatch={(next) => { patch(route, next) }}
                 onRemove={() => { removeProvider(props, route) }}
                 onRename={(nextRoute) => { renameProvider(props, state.draft, route, nextRoute) }}

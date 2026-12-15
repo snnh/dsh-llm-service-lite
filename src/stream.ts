@@ -42,7 +42,8 @@ export interface StreamContext {
 /** One block currently streaming, and the index it owns. */
 interface OpenBlock {
   readonly index: number
-  text: string
+  /** Pieces in arrival order; joined once when the block closes. */
+  readonly parts: string[]
 }
 
 /** One tool call assembled from deltas, and the index it owns. */
@@ -51,7 +52,8 @@ interface OpenToolCall {
   /** The provider's own call id, which the durable history must keep. */
   readonly id: string
   name: string
-  argumentsDelta: string
+  /** Argument fragments in arrival order; joined once when the call closes. */
+  readonly argumentParts: string[]
 }
 
 /** A failure that is a malformed provider report rather than a transport problem. */
@@ -153,10 +155,11 @@ export async function* translateStream(
   const tools = new Map<string, OpenToolCall>()
   let usage: TokenUsage | undefined
   let finish: FinishReason | undefined
+  let stopReason: StopReason | undefined
   let sawOutput = false
 
   const openBlock = (): OpenBlock => {
-    const block: OpenBlock = { index: nextIndex, text: '' }
+    const block: OpenBlock = { index: nextIndex, parts: [] }
     nextIndex += 1
     entries.push(null)
     return block
@@ -176,7 +179,7 @@ export async function* translateStream(
           text = openBlock()
           yield { type: 'block-start', index: text.index, blockType: 'text' }
         }
-        text.text += event.text
+        text.parts.push(event.text)
         yield { type: 'text-delta', index: text.index, text: event.text }
         break
       }
@@ -184,11 +187,11 @@ export async function* translateStream(
         if (text === undefined) {
           if (event.text.length === 0) break
           text = openBlock()
-          text.text = event.text
+          text.parts.push(event.text)
           yield { type: 'block-start', index: text.index, blockType: 'text' }
         }
         sawOutput = true
-        yield { type: 'block-end', index: text.index, block: { type: 'text', text: text.text } }
+        yield { type: 'block-end', index: text.index, block: { type: 'text', text: text.parts.join('') } }
         // Gemini signs the answer it produced; the harness's text block has no
         // slot for that signature, so it is kept beside the block — same
         // position — and sent back as the text part's own signature.
@@ -205,7 +208,7 @@ export async function* translateStream(
           reasoning = openBlock()
           yield { type: 'block-start', index: reasoning.index, blockType: 'reasoning' }
         }
-        reasoning.text += event.text
+        reasoning.parts.push(event.text)
         yield { type: 'reasoning-delta', index: reasoning.index, text: event.text }
         break
       }
@@ -213,14 +216,15 @@ export async function* translateStream(
         if (reasoning === undefined) {
           if (event.text.length === 0 && event.redacted === undefined) break
           reasoning = openBlock()
-          reasoning.text = event.text
+          reasoning.parts.push(event.text)
           yield { type: 'block-start', index: reasoning.index, blockType: 'reasoning' }
         }
         sawOutput = true
+        const thinking = reasoning.parts.join('')
         yield {
           type: 'block-end',
           index: reasoning.index,
-          block: { type: 'reasoning', text: reasoning.text.length === 0 ? event.text : reasoning.text },
+          block: { type: 'reasoning', text: thinking.length === 0 ? event.text : thinking },
         }
         entries[reasoning.index] = { kind: 'reasoning', thinking: thinkingOf(event) }
         reasoning = undefined
@@ -230,14 +234,14 @@ export async function* translateStream(
         sawOutput = true
         let call = tools.get(event.id)
         if (call === undefined) {
-          call = { index: nextIndex, id: event.id, name: event.name ?? '', argumentsDelta: '' }
+          call = { index: nextIndex, id: event.id, name: event.name ?? '', argumentParts: [] }
           nextIndex += 1
           entries.push(null)
           tools.set(event.id, call)
           yield { type: 'block-start', index: call.index, blockType: 'tool-call' }
         }
         if (event.name !== undefined && event.name.length > 0) call.name = event.name
-        call.argumentsDelta += event.argumentsDelta
+        call.argumentParts.push(event.argumentsDelta)
         yield {
           type: 'tool-call-delta',
           index: call.index,
@@ -251,7 +255,7 @@ export async function* translateStream(
         sawOutput = true
         let call = tools.get(event.id)
         if (call === undefined) {
-          call = { index: nextIndex, id: event.id, name: event.name, argumentsDelta: '' }
+          call = { index: nextIndex, id: event.id, name: event.name, argumentParts: [] }
           nextIndex += 1
           entries.push(null)
           tools.set(event.id, call)
@@ -288,7 +292,10 @@ export async function* translateStream(
         break
       }
       case 'done': {
-        finish = finishReasonOf(event.stopReason)
+        // Recorded rather than judged here: the stop reason is read after every
+        // open block is closed, so a failed stream still closes what it
+        // streamed before it surfaces its failure.
+        stopReason = event.stopReason
         break
       }
       case 'error': {
@@ -308,14 +315,19 @@ export async function* translateStream(
   // A block the stream never closed is closed here: the endpoint delivered its
   // content, and leaving the block open would lose it at assembly.
   if (text !== undefined) {
-    yield { type: 'block-end', index: text.index, block: { type: 'text', text: text.text } }
+    yield { type: 'block-end', index: text.index, block: { type: 'text', text: text.parts.join('') } }
     text = undefined
   }
   if (reasoning !== undefined) {
-    yield { type: 'block-end', index: reasoning.index, block: { type: 'reasoning', text: reasoning.text } }
+    yield {
+      type: 'block-end',
+      index: reasoning.index,
+      block: { type: 'reasoning', text: reasoning.parts.join('') },
+    }
     reasoning = undefined
   }
   for (const call of [...tools.values()].sort((left, right) => left.index - right.index)) {
+    const argumentsText = call.argumentParts.join('')
     yield {
       type: 'block-end',
       index: call.index,
@@ -323,12 +335,13 @@ export async function* translateStream(
         type: 'tool-call',
         id: ToolCallId(call.id),
         name: call.name,
-        arguments: call.argumentsDelta.trim().length === 0 ? '{}' : call.argumentsDelta,
+        arguments: argumentsText.trim().length === 0 ? '{}' : argumentsText,
       },
     }
   }
   tools.clear()
 
+  if (stopReason !== undefined) finish = finishReasonOf(stopReason)
   if (finish === undefined) {
     throw new LlmError(
       'llm-service-lite: the provider stream ended before a terminal event',
@@ -346,7 +359,9 @@ export async function* translateStream(
   }
   // A report the endpoint never made arrives as zeros; the harness's estimator
   // is a better answer than a genuine-looking count of nothing.
-  if (usage !== undefined && (usage.inputTokens > 0 || usage.outputTokens > 0 || usage.cacheReadTokens !== undefined)) {
+  if (usage !== undefined
+    && (usage.inputTokens > 0 || usage.outputTokens > 0
+      || usage.cacheReadTokens !== undefined || usage.cacheWriteTokens !== undefined)) {
     yield { type: 'usage', usage }
   }
   yield { type: 'finish', reason: finish, replayState: replayEnvelope(entries) }

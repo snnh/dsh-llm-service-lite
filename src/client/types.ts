@@ -247,6 +247,13 @@ export type DiscoveryOutcome =
   | { readonly kind: 'found'; readonly models: readonly DiscoveredModel[] }
   | { readonly kind: 'refused'; readonly message: string }
 
+/** What a connection probe last reported to a provider form. */
+export type ConnectionReport =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'busy' }
+  | { readonly kind: 'ok'; readonly count: number; readonly latencyMs: number }
+  | { readonly kind: 'failed'; readonly message: string }
+
 /** The endpoint facts a discovery request carries. */
 export interface DiscoveryRequest {
   /** Route being edited, when it is already stored. */
@@ -267,6 +274,8 @@ export interface ServiceLitePageSnapshot extends SettingsFormShell {
   problems: readonly ProfileProblem[]
   /** Whether a host revision invalidated the staged draft. */
   conflicted: boolean
+  /** Routes the page may remove: those the composition layer does not declare. */
+  removableRoutes: readonly string[]
 }
 
 /** Actions and hooks the page binds. */

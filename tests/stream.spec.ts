@@ -206,6 +206,19 @@ describe('token accounting', () => {
       .toEqual({ inputTokens: 7, outputTokens: 4, totalTokens: 16, cacheReadTokens: 3, cacheWriteTokens: 2 })
   })
 
+  it('still reports a usage report that only charges cache writes', async () => {
+    const chunks = await collect([
+      { type: 'text_delta', text: 'hi' },
+      { type: 'text_end', text: 'hi' },
+      { type: 'usage', inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 10 },
+      { type: 'done', stopReason: 'end_turn' },
+    ])
+    expect(chunks).toContainEqual({
+      type: 'usage',
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 10, cacheWriteTokens: 10 },
+    })
+  })
+
   it('refuses a counter that is not a non-negative safe integer', () => {
     expect(() => tokenUsageOf({ inputTokens: -1, outputTokens: 0, cacheRead: 0, cacheWrite: 0 }, true))
       .toThrowError(/invalid token usage/u)
@@ -222,6 +235,25 @@ describe('failures', () => {
       { type: 'text_delta', text: 'partial' },
       { type: 'done', stopReason: 'error' },
     ])).resolves.toMatchObject({ code: 'TRANSPORT' })
+  })
+
+  it('closes every block it opened before it reports a cut-off stream', async () => {
+    const chunks: StreamChunk[] = []
+    let failure: unknown
+    try {
+      for await (const chunk of translateStream(events([
+        { type: 'text_delta', text: 'partial' },
+        { type: 'done', stopReason: 'error' },
+      ]), { provider: 'gateway', interfaceType: 'openai-chat-completions' })) chunks.push(chunk)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toMatchObject({ code: 'TRANSPORT' })
+    expect(chunks).toEqual([
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: 'partial' },
+      { type: 'block-end', index: 0, block: { type: 'text', text: 'partial' } },
+    ])
   })
 
   it('reports a stream that ends without a terminal event', async () => {

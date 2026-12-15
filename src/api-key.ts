@@ -1,11 +1,11 @@
 /**
  * The one definition of a usable provider credential for this plugin.
  *
- * The harness used to export `assertUsableApiKey` from `@deepseek-ai/dsh-llm`;
- * `0.2.3-alpha.2` drops that export (and the `./api-key` module with it), so the
- * diagnosis lives here. The rule it encodes is a transport invariant rather
- * than one provider's policy: a key reaches an HTTP header, `fetch` refuses a
- * value outside printable ASCII, and a padded key has one unambiguous reading.
+ * The harness no longer exports `assertUsableApiKey` from `@deepseek-ai/dsh-llm`
+ * (the `./api-key` module is gone), so the diagnosis lives here. The rule it
+ * encodes is a transport invariant rather than one provider's policy: a key
+ * reaches an HTTP header, `fetch` refuses a value outside printable ASCII, and
+ * a padded key has one unambiguous reading.
  * Trimming is therefore silent while every other defect is reported, and the
  * key itself never enters the message — echoing any part of a secret into a log
  * or a UI is the failure this diagnosis exists to avoid.

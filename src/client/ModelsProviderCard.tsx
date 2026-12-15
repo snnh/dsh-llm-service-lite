@@ -13,7 +13,6 @@ import { useId, useState, type ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   applyPatch,
-  interfaceTypeOf,
   modelsOf,
   problemText,
   protocolLabelKey,
@@ -52,6 +51,8 @@ export interface ProviderSeatEditorProps {
   readonly disabled: boolean
   /** Whether an apply is crossing the wire. */
   readonly busy: boolean
+  /** Whether the settings revision moved past the one the draft was seeded from. */
+  readonly conflicted?: boolean
   /** Pre-save validation findings; a non-empty list blocks the apply. */
   readonly problems: readonly ProfileProblem[]
   /** Stage a patch onto the staged profile. */
@@ -111,7 +112,7 @@ export function ProviderSeatEditor(props: ProviderSeatEditorProps): ReactNode {
       <div className="dsl-footer">
         <ActionButton
           primary
-          disabled={props.disabled || props.busy || props.problems.length > 0 || extraBodyInvalid}
+          disabled={props.disabled || props.busy || props.conflicted === true || props.problems.length > 0 || extraBodyInvalid}
           onClick={props.onApply}
         >
           {props.busy ? t('applying') : t('apply')}
@@ -143,9 +144,12 @@ export function ModelsProviderCard(props: ModelsProviderCardProps): ReactNode {
   const resolved = settings.value?.providers[route]
   if (settings.status !== 'ready' || resolved === undefined) return null
   const disabled = !settings.writable || busy
+  // A revision the card did not seed from — another writer saved while this
+  // editor was open — refuses the apply instead of repeating a stale write.
+  const conflicted = stagedRevision !== undefined && settings.revision !== stagedRevision
   const removable = providerRemovable(route, settings.base, settings.user)
   const models = modelsOf(resolved)
-  const protocol = interfaceTypeOf(resolved)
+  const protocol = resolved.interfaceType
   const problems = draft === undefined ? [] : validateConfig({ providers: { [route]: draft } })
   const start = (): void => {
     setFailure(undefined)
@@ -159,6 +163,7 @@ export function ModelsProviderCard(props: ModelsProviderCardProps): ReactNode {
     if (busy) return
     setOpen(false)
     setDraft(undefined)
+    setStagedRevision(undefined)
     setFailure(undefined)
     setConfirmRemove(false)
   }
@@ -166,7 +171,7 @@ export function ModelsProviderCard(props: ModelsProviderCardProps): ReactNode {
     setDraft(current => current === undefined ? current : applyPatch(current, patch))
   }
   const apply = async (): Promise<void> => {
-    if (draft === undefined || problems.length > 0) return
+    if (draft === undefined || problems.length > 0 || conflicted) return
     setBusy(true)
     setFailure(undefined)
     try {
@@ -235,7 +240,9 @@ export function ModelsProviderCard(props: ModelsProviderCardProps): ReactNode {
       <p className="dsl-hint">{t('modelsCardHint')}</p>
       {settings.writable ? null : <p className="dsl-hint">{t('readOnly')}</p>}
       {saved ? <p role="status" className="dsl-success">{t('modelsCardApplied')}</p> : null}
-      {failure === undefined ? null : <p role="alert" className="dsl-error">{failure}</p>}
+      {conflicted
+        ? <p role="alert" className="dsl-error">{t('conflict')}</p>
+        : failure === undefined ? null : <p role="alert" className="dsl-error">{failure}</p>}
       {confirmRemove
         ? (
           <div className="dsl-note dsl-note--danger" role="alert">
@@ -259,6 +266,7 @@ export function ModelsProviderCard(props: ModelsProviderCardProps): ReactNode {
             t={t}
             disabled={disabled}
             busy={busy}
+            conflicted={conflicted}
             problems={problems}
             onPatch={edit}
             onStoreKey={props.storeKey}

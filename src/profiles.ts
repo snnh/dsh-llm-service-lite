@@ -13,7 +13,7 @@
  */
 
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolveRetryPolicy, type ResolvedRetryPolicy } from '@deepseek-ai/dsh-llm'
 import { deepEqualJson, isJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ImageRequestBudget } from './images.ts'
@@ -80,6 +80,14 @@ export const RESERVED_BODY_KEYS: readonly string[] = [
   'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
 ]
 
+/**
+ * Keys no plain configuration object may carry: assigning one through a spread
+ * or `Object.assign` merge would reach an object's prototype instead of a
+ * field, so a profile that spells one in `extraBody` or `headers` is refused
+ * before the library ever merges it.
+ */
+const PROTOTYPE_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype']
+
 /** One model as the request path sees it: every capacity and capability materialized. */
 export interface ResolvedOwcModel {
   /** Exact model id. */
@@ -134,7 +142,7 @@ export interface ResolvedOwcModel {
  * checked: the request path writes each declared value exactly when the
  * caller's own request left it unstated.
  */
-export interface ResolvedOwcModelDefaults {
+interface ResolvedOwcModelDefaults {
   /** Sampling temperature written when the caller names none. */
   readonly temperature: number | undefined
   /** Nucleus cutoff written when the caller names none. */
@@ -239,7 +247,7 @@ export interface ResolvedOwcProviderProfile {
 }
 
 /** How a caller wants an unserviceable profile handled. */
-export type ValidationMode = 'strict' | 'deferred'
+type ValidationMode = 'strict' | 'deferred'
 
 /**
  * Route names the first-party DeepSeek channel owns, and the package that owns
@@ -317,12 +325,17 @@ function assertAddressable(provider: string, source: OwcProviderProfile): Served
   }
   assertRouteCapabilities(provider, source)
   assertExtraBody(provider, source.extraBody)
-  for (const [name, value] of Object.entries(source.headers ?? {})) {
+  for (const [header, value] of Object.entries(source.headers ?? {})) {
+    if (PROTOTYPE_KEYS.includes(header.toLowerCase())) {
+      throw new Error(
+        `llm-service-lite: provider "${provider}" header "${header}" is not a plain header name`,
+      )
+    }
     try {
-      new Headers([[name, value]])
+      new Headers([[header, value]])
     } catch (_invalidHeader) {
       throw new Error(
-        `llm-service-lite: provider "${provider}" header "${name}" is not valid for Fetch;`
+        `llm-service-lite: provider "${provider}" header "${header}" is not valid for Fetch;`
         + ' use a valid HTTP field name and a single-line value representable as bytes',
       )
     }
@@ -349,6 +362,9 @@ function assertRouteCapabilities(provider: string, source: OwcProviderProfile): 
 /** Reject extra body fields that are not JSON, or that the adapter owns. */
 function assertExtraBody(provider: string, extraBody: Readonly<Record<string, unknown>> | undefined): void {
   for (const [key, value] of Object.entries(extraBody ?? {})) {
+    if (PROTOTYPE_KEYS.includes(key)) {
+      throw new Error(`llm-service-lite: provider "${provider}" extraBody field "${key}" is not a plain JSON field`)
+    }
     if (RESERVED_BODY_KEYS.includes(key)) {
       throw new Error(
         `llm-service-lite: provider "${provider}" extraBody sets reserved field "${key}";`
@@ -507,9 +523,9 @@ function resolveModel(
     : capabilities.replayReasoning
       ?? capabilities.reasoningContent
       ?? family.replayReasoning
-  // The settings schema materializes an unset list as `[]`. An empty list is a
-  // statement about this profile only when the catalog also states one; for a
-  // hand-written model it means "use the family", exactly like an omitted list.
+  // An empty list is treated as unset: it is a statement about this profile
+  // only when the catalog also states one; for a hand-written model it means
+  // "use the family", exactly like an omitted list.
   const effort = capabilities.effort === undefined || capabilities.effort.length === 0
     ? [...family.effort]
     : [...capabilities.effort]
@@ -570,7 +586,6 @@ export function resolveProfiles(
   const resolved = new Map<string, ResolvedOwcProviderProfile>()
   for (const [provider, rawSource] of Object.entries(providers ?? {})) {
     if (provider.length === 0) throw new Error('llm-service-lite: provider route names must be non-empty')
-    if (resolved.has(provider)) throw new Error(`llm-service-lite: duplicate provider route "${provider}"`)
     let source: OwcProviderProfile
     let catalogDiagnostics: readonly string[]
     try {
@@ -747,6 +762,9 @@ function validateConvertedCatalog(
   }
 }
 
+/** Largest catalog file the resolver will read: an operator file, not an unbounded stream. */
+const MAX_CATALOG_BYTES = 16 * 1024 * 1024
+
 /**
  * Materialize one profile's official-format catalog, when it names one.
  *
@@ -770,6 +788,14 @@ function materializeCatalog(
   let content: unknown
   if (typeof catalog === 'string') {
     try {
+      // The path comes from configuration: a FIFO or a device would block the
+      // event loop on read and a huge file would parse for minutes, so the
+      // read is limited to a regular file under the size cap.
+      const info = statSync(catalog)
+      if (!info.isFile()) throw new Error('the path is not a regular file')
+      if (info.size > MAX_CATALOG_BYTES) {
+        throw new Error(`the file is larger than ${String(MAX_CATALOG_BYTES / (1024 * 1024))} MiB`)
+      }
       content = JSON.parse(readFileSync(catalog, 'utf8')) as unknown
     } catch (error) {
       // A syntax error's own message quotes the text it choked on, and this

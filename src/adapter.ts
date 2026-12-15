@@ -47,8 +47,8 @@ const IDLE_CODE = 'LLM_SERVICE_LITE_STREAM_IDLE'
 export interface OwcProfilesAdapterOptions {
   /** Current resolved profiles, by route name. */
   readonly profiles: () => ReadonlyMap<string, ResolvedOwcProviderProfile>
-  /** The stable admission limiter for one route. */
-  readonly limiter: (provider: string) => ConcurrencyLimiter
+  /** The stable admission limiter for one route, tuned to the ceiling the profile states. */
+  readonly limiter: (provider: string, maxConcurrent: number) => ConcurrencyLimiter
   /** Resolve one route's credential, or nothing for an unauthenticated route. */
   readonly resolveApiKey: (profile: ResolvedOwcProviderProfile) => Promise<string | undefined>
   /** The mounted attachment provider, read per request; absent refuses image input. */
@@ -93,15 +93,22 @@ export class OwcProfilesAdapter extends LlmAdapter {
    */
   readonly reuse: PrefixReuseLedger
 
+  /**
+   * The route's display facts. A route the configuration no longer declares
+   * still names itself, so a selection surface holding a stale name reads a
+   * usable entry rather than nothing.
+   */
   override providerInfo(provider: string): { id: string; name: string } {
     const profile = this.dependencies.profiles().get(provider)
     return { id: provider, name: profile?.displayName ?? provider }
   }
 
+  /** The retry policy the route's profile declared, executed by the recovery layer. */
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
     return this.dependencies.profiles().get(provider)?.retryPolicy
   }
 
+  /** The models the route declares, in configuration order; a removed route serves none. */
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const profile = this.dependencies.profiles().get(provider)
     return Promise.resolve(profile === undefined ? [] : catalogModels(profile))
@@ -156,6 +163,11 @@ export class OwcProfilesAdapter extends LlmAdapter {
     })
   }
 
+  /**
+   * Stream one call. The generator resolves the route when it is first
+   * iterated, so an unconfigured route surfaces as a stream failure the
+   * harness normalizes rather than as a synchronous throw here.
+   */
   stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     return this.generate(options)
   }
@@ -177,7 +189,7 @@ export class OwcProfilesAdapter extends LlmAdapter {
     let iterator: AsyncIterable<StreamChunk> | undefined
     let lease: Awaited<ReturnType<ConcurrencyLimiter['acquire']>> | undefined
     try {
-      lease = await this.dependencies.limiter(profile.provider).acquire(signal)
+      lease = await this.dependencies.limiter(profile.provider, profile.maxConcurrent).acquire(signal)
       iterator = this.request(options, profile, watchdog.signal, () => { watchdog.pulse() })
       const chunks = iterator[Symbol.asyncIterator]()
       while (true) {

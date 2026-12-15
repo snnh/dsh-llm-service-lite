@@ -182,6 +182,16 @@ describe('ServiceLitePageController', () => {
     subject.controller.dispose()
   })
 
+  it('marks exactly the routes the composition layer does not declare as removable', () => {
+    const subject = page()
+    const base = { providers: { alpha: { interfaceType: 'openai-chat-completions' } } }
+    subject.form.deliver(STORED, { revision: 1, base })
+    expect(subject.state().removableRoutes).toEqual([])
+    subject.face.edit(addRoute('beta', { interfaceType: 'openai-chat-completions' }))
+    expect(subject.state().removableRoutes).toEqual(['beta'])
+    subject.controller.dispose()
+  })
+
   it('refuses to stage an edit before the form loads, then stages once it does', () => {
     const subject = page()
     subject.face.edit(addRoute('staged', { interfaceType: 'openai-chat-completions' }))
@@ -337,7 +347,7 @@ describe('diffConfigOps', () => {
     }
     const draft: ClientConfig = { providers: { alpha: provider } }
     const expected = cleanConfig(draft).providers['alpha']
-    expect(diffConfigOps(emptyConfig(), {}, draft)).toEqual([{
+    expect(diffConfigOps(emptyConfig(), {}, {}, draft)).toEqual([{
       op: 'set',
       path: ['providers', 'alpha'],
       value: expected,
@@ -346,46 +356,69 @@ describe('diffConfigOps', () => {
     expect(expected).not.toHaveProperty('maxConcurrent')
   })
 
-  it('clears a route the draft no longer carries', () => {
+  it('clears a user-layer route the draft no longer carries', () => {
     const preserved: ClientProvider = { retryPolicy: { attempts: 1 } }
     const current: ClientConfig = { providers: { kept: preserved, gone: preserved } }
+    const user = { providers: { kept: preserved, gone: preserved } }
     const draft: ClientConfig = { providers: { kept: preserved } }
-    expect(diffConfigOps(current, {}, draft)).toEqual([
+    expect(diffConfigOps(current, {}, user, draft)).toEqual([
       { op: 'unset', path: ['providers', 'gone'] },
     ])
   })
 
-  it('sets a field whose draft value differs from the composition layer', () => {
+  it('leaves a composition-declared route alone when the draft drops it', () => {
+    const profile: ClientProvider = { displayName: 'From patch', baseURL: 'https://alpha.example.com/v1' }
+    const current: ClientConfig = { providers: { alpha: profile } }
+    const base = { providers: { alpha: profile } }
+    expect(diffConfigOps(current, base, {}, emptyConfig())).toEqual([])
+  })
+
+  it('sets a field whose draft value differs from the stored layers', () => {
     const current: ClientConfig = {
       providers: { alpha: { interfaceType: 'openai-chat-completions' } },
     }
     const draft: ClientConfig = {
       providers: { alpha: { interfaceType: 'anthropic-messages' } },
     }
-    expect(diffConfigOps(current, {}, draft)).toEqual([
+    expect(diffConfigOps(current, {}, {}, draft)).toEqual([
       { op: 'set', path: ['providers', 'alpha', 'interfaceType'], value: 'anthropic-messages' },
     ])
   })
 
-  it('clears a field the draft puts back to the composition value', () => {
+  it('clears a user override the draft puts back to the composition value', () => {
     const base = { providers: { alpha: { displayName: 'Inherited' } } }
     const current: ClientConfig = { providers: { alpha: { displayName: 'Inherited' } } }
+    const user = { providers: { alpha: { displayName: 'Custom' } } }
     const draft: ClientConfig = { providers: { alpha: { displayName: 'Inherited' } } }
-    expect(diffConfigOps(current, base, draft)).toEqual([
+    expect(diffConfigOps(current, base, user, draft)).toEqual([
       { op: 'unset', path: ['providers', 'alpha', 'displayName'] },
     ])
   })
 
+  it("keeps an untouched user override that repeats the composition value", () => {
+    const base = { providers: { alpha: { displayName: 'Inherited', baseURL: 'https://alpha.example.com/v1' } } }
+    const current: ClientConfig = {
+      providers: { alpha: { displayName: 'Inherited', baseURL: 'https://alpha.example.com/v1' } },
+    }
+    const user = { providers: { alpha: { displayName: 'Inherited' } } }
+    const draft: ClientConfig = {
+      providers: { alpha: { displayName: 'Inherited', baseURL: 'https://alpha.example.com/v2' } },
+    }
+    expect(diffConfigOps(current, base, user, draft)).toEqual([
+      { op: 'set', path: ['providers', 'alpha', 'baseURL'], value: 'https://alpha.example.com/v2' },
+    ])
+  })
+
   it('emits nothing for an untouched document', () => {
-    expect(diffConfigOps(emptyConfig(), {}, emptyConfig())).toEqual([])
+    expect(diffConfigOps(emptyConfig(), {}, {}, emptyConfig())).toEqual([])
     // Advanced fields the page does not edit are preserved without a write.
     const preserved: ClientConfig = { providers: { alpha: { retryPolicy: { attempts: 2 } } } }
-    expect(diffConfigOps(preserved, {}, structuredClone(preserved))).toEqual([])
+    expect(diffConfigOps(preserved, {}, {}, structuredClone(preserved))).toEqual([])
   })
 
   it('skips a schema-default value the composition layer does not supply', () => {
     const current: ClientConfig = { providers: { alpha: {} } }
     const draft: ClientConfig = { providers: { alpha: { maxConcurrent: 3 } } }
-    expect(diffConfigOps(current, {}, draft)).toEqual([])
+    expect(diffConfigOps(current, {}, {}, draft)).toEqual([])
   })
 })

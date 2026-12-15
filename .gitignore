@@ -3,6 +3,8 @@ lib/
 *.tsbuildinfo
 .DS_Store
 *.log
+.env
+.env.*
 # Local development scratch and caches
 .review/
 .pnpm-store/

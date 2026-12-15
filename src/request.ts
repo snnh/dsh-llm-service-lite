@@ -8,7 +8,9 @@
  *
  * - a call whose result never landed is answered with the placeholder the
  *   endpoint requires, and a result whose call is gone is dropped;
- * - a repeated call id collapses to its first occurrence; and
+ * - a call id repeated inside one turn collapses to its first occurrence, and
+ *   an id a later turn reuses gets a distinct outgoing id so every wire keeps
+ *   both calls; and
  * - reasoning is replayed only for the provider that produced it, with the
  *   signature that provider issued.
  *
@@ -65,12 +67,14 @@ function reasoningTextOf(message: { readonly content: readonly ContentBlock[] })
  *
  * @param blocks - the turn's blocks.
  * @param versions - prepared request images, keyed by durable attachment id.
+ * @param encoded - base64 payloads already encoded in this request, by attachment id.
  * @returns the library's content value, or undefined when nothing survives.
  * @throws LlmError `INVALID_CONFIG` when a retained occurrence has no prepared version.
  */
 function contentOf(
   blocks: readonly ContentBlock[],
   versions: ReadonlyMap<string, RequestImageAttachment>,
+  encoded: Map<string, string>,
 ): string | ContentPart[] | undefined {
   const parts: ContentPart[] = []
   for (const block of blocks) {
@@ -79,8 +83,7 @@ function contentOf(
       continue
     }
     if (block.type !== 'image') continue
-    const part = imagePartOf(block, versions)
-    if (part !== undefined) parts.push(part)
+    parts.push(imagePartOf(block, versions, encoded))
   }
   if (parts.length === 0) return undefined
   return parts.every(part => part.type === 'text')
@@ -92,28 +95,35 @@ function contentOf(
  * One image occurrence as the library carries it: bytes and their media type,
  * or the placeholder an offloaded occurrence states instead.
  *
+ * The base64 payload is encoded once per attachment per request and reused by
+ * every later occurrence of the same image.
+ *
  * @param block - the occurrence.
  * @param versions - prepared request images, keyed by durable attachment id.
- * @returns the content part, or undefined when an offloaded occurrence was already re-stated.
+ * @param encoded - base64 payloads already encoded in this request, by attachment id.
+ * @returns the content part.
  * @throws LlmError `INVALID_CONFIG` when a retained occurrence has no prepared version.
  */
 function imagePartOf(
   block: ImageBlock,
   versions: ReadonlyMap<string, RequestImageAttachment>,
-): ContentPart | undefined {
+  encoded: Map<string, string>,
+): ContentPart {
   if (block.offloaded === true) return { type: 'text', text: offloadedImageText(block) }
-  const version = versions.get(block.attachment.attachmentId)
+  const id = block.attachment.attachmentId
+  const version = versions.get(id)
   if (version === undefined) {
     throw new LlmError(
       'llm-service-lite: a retained image occurrence reached the request without a prepared version',
       'INVALID_CONFIG',
     )
   }
-  return {
-    type: 'image',
-    data: Buffer.from(version.data).toString('base64'),
-    mediaType: version.mediaType,
+  let data = encoded.get(id)
+  if (data === undefined) {
+    data = Buffer.from(version.data).toString('base64')
+    encoded.set(id, data)
   }
+  return { type: 'image', data, mediaType: version.mediaType }
 }
 
 /** One tool result, as the pairing repair reads it. */
@@ -123,29 +133,86 @@ interface ToolResult {
 }
 
 /**
- * The first result stated for each call id, and nothing else. A later result
- * for the same call is a shape a durable log can hold after a retried step, and
- * the endpoint reads one result per call.
+ * Pair every tool result with the turn whose call it answers.
+ *
+ * A result belongs to the nearest preceding turn that asked for its call id
+ * and has no result for it yet — the turn the durable log places it after. A
+ * result with no such turn is an orphan and dropped, and a second result for a
+ * call already answered is ignored. Call ids are collected per turn: a
+ * repeated id inside one turn collapses to its first occurrence, while the
+ * same id on a later turn is that turn's own call, because a provider that
+ * numbers calls per response (Gemini's fallback ids) reuses `call_1` on every
+ * turn.
+ *
  * @param messages - complete request inputs.
  * @param versions - prepared request images, keyed by durable attachment id.
- * @returns results by call id.
+ * @param encoded - base64 payloads already encoded in this request, by attachment id.
+ * @returns the results each assistant turn is answered with, by message index.
  */
-function toolResultsOf(
+function turnsOf(
   messages: readonly RequestMessage[],
   versions: ReadonlyMap<string, RequestImageAttachment>,
-): ReadonlyMap<string, ToolResult> {
-  const results = new Map<string, ToolResult>()
-  for (const message of messages) {
+  encoded: Map<string, string>,
+): ReadonlyMap<number, ReadonlyMap<string, ToolResult>> {
+  const turns = new Map<number, Map<string, ToolResult>>()
+  const askedBy = new Map<string, { readonly results: Map<string, ToolResult> }[]>()
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'assistant') {
+      const ids = new Set<string>()
+      for (const block of message.content) {
+        if (block.type === 'tool-call') ids.add(String(block.id))
+      }
+      if (ids.size === 0) continue
+      const turn = { results: new Map<string, ToolResult>() }
+      turns.set(index, turn.results)
+      for (const id of ids) {
+        const asked = askedBy.get(id)
+        if (asked === undefined) askedBy.set(id, [turn])
+        else asked.push(turn)
+      }
+      continue
+    }
     if (message.role !== 'tool') continue
     const id = String(message.toolCallId)
-    if (results.has(id)) continue
-    const content = contentOf(message.content, versions)
-    results.set(id, {
-      content: content ?? '',
-      isError: message.isError === true,
-    })
+    const asked = askedBy.get(id)
+    if (asked === undefined) continue
+    for (let position = asked.length - 1; position >= 0; position -= 1) {
+      const turn = asked[position]!
+      if (turn.results.has(id)) continue
+      const content = contentOf(message.content, versions, encoded)
+      turn.results.set(id, {
+        content: content ?? '',
+        isError: message.isError === true,
+      })
+      break
+    }
   }
-  return results
+  return turns
+}
+
+/**
+ * One outgoing call id no earlier turn in this request used.
+ *
+ * The wires read a reused call id as the same call — the Messages wire drops
+ * every occurrence after the first together with its result — so a call a
+ * later turn shares with an earlier one is given a suffixed id for this
+ * request alone. The durable block and the replay metadata keep the id the
+ * provider issued.
+ *
+ * @param id - the durable call id.
+ * @param used - outgoing ids already handed out; the chosen one is added.
+ * @returns the outgoing id.
+ */
+function outgoingCallId(id: string, used: Set<string>): string {
+  if (!used.has(id)) {
+    used.add(id)
+    return id
+  }
+  let suffix = 2
+  while (used.has(`${id}_${suffix}`)) suffix += 1
+  const unique = `${id}_${suffix}`
+  used.add(unique)
+  return unique
 }
 
 /**
@@ -286,8 +353,9 @@ export function toMessages(
   model: ResolvedOwcModel,
   versions: ReadonlyMap<string, RequestImageAttachment>,
 ): { system: string | undefined; messages: Message[] } {
-  const results = toolResultsOf(options.messages, versions)
-  const declaredCalls = new Set<string>()
+  const encoded = new Map<string, string>()
+  const turns = turnsOf(options.messages, versions, encoded)
+  const usedIds = new Set<string>()
   const out: Message[] = []
   let system = options.system
 
@@ -310,20 +378,26 @@ export function toMessages(
         break
       }
       case 'user': {
-        const content = contentOf(message.content, versions)
+        const content = contentOf(message.content, versions, encoded)
         if (content !== undefined) out.push({ role: 'user', content })
         break
       }
       case 'assistant': {
         const replayed = replayEntriesOf(message.source.replayState)
         const text = assistantTextOf(message, replayed)
+        const seen = new Set<string>()
         const calls = message.content.flatMap((block, position) => {
           if (block.type !== 'tool-call') return []
-          const id = String(block.id)
-          if (declaredCalls.has(id)) return []
-          declaredCalls.add(id)
+          const durable = String(block.id)
+          if (seen.has(durable)) return []
+          seen.add(durable)
           const entry = replayed?.[position]
-          return [{ block, replay: entry?.kind === 'tool-call' ? entry : undefined }]
+          return [{
+            block,
+            durable,
+            id: outgoingCallId(durable, usedIds),
+            replay: entry?.kind === 'tool-call' ? entry : undefined,
+          }]
         })
         const reasoning = reasoningOf(message, profile, model, replayed)
         if (text !== undefined || calls.length > 0 || reasoning !== undefined) {
@@ -332,7 +406,7 @@ export function toMessages(
             ...text === undefined ? {} : { content: text },
             ...calls.length === 0 ? {} : {
               toolCalls: calls.map(call => ({
-                id: String(call.block.id),
+                id: call.id,
                 name: call.block.name,
                 input: toolInputOf(call.block.arguments),
                 ...call.replay?.signature === undefined ? {} : { signature: call.replay.signature },
@@ -344,12 +418,12 @@ export function toMessages(
         } else if (profile.interfaceType === 'anthropic-messages') {
           out.push({ role: 'assistant', content: TRIMMED_TURN_TEXT })
         }
+        const results = turns.get(index)
         for (const call of calls) {
-          const id = String(call.block.id)
-          const result = results.get(id)
+          const result = results?.get(call.durable)
           out.push({
             role: 'tool',
-            toolCallId: id,
+            toolCallId: call.id,
             name: call.block.name,
             content: result?.content ?? MISSING_RESULT_TEXT,
             ...result?.isError === true ? { isError: true } : {},

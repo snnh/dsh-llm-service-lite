@@ -142,6 +142,45 @@ describe('tool pairing repair', () => {
     ])
   })
 
+  it('keeps a call id a later turn reuses and pairs each turn with its own result', () => {
+    const sent = mapped(routeFor(), {
+      messages: [
+        assistant([toolCall('call_1', 'shell', '{"cmd":"first"}')], {}, 'turn-1'),
+        toolResult('call_1', 'first', 'result-1'),
+        assistant([toolCall('call_1', 'shell', '{"cmd":"second"}')], {}, 'turn-2'),
+        toolResult('call_1', 'second', 'result-2'),
+      ],
+    })
+    expect(sent.messages).toEqual([
+      {
+        role: 'assistant',
+        toolCalls: [{ id: 'call_1', name: 'shell', input: { cmd: 'first' } }],
+      },
+      { role: 'tool', toolCallId: 'call_1', name: 'shell', content: 'first' },
+      {
+        role: 'assistant',
+        toolCalls: [{ id: 'call_1_2', name: 'shell', input: { cmd: 'second' } }],
+      },
+      { role: 'tool', toolCallId: 'call_1_2', name: 'shell', content: 'second' },
+    ])
+  })
+
+  it('answers the interrupted turn while the next turn reusing the id keeps its result', () => {
+    const sent = mapped(routeFor(), {
+      messages: [
+        assistant([toolCall('call_1', 'shell', '{}')], {}, 'turn-1'),
+        assistant([toolCall('call_1', 'shell', '{}')], {}, 'turn-2'),
+        toolResult('call_1', 'second', 'result-2'),
+      ],
+    })
+    expect(sent.messages).toEqual([
+      { role: 'assistant', toolCalls: [{ id: 'call_1', name: 'shell', input: {} }] },
+      { role: 'tool', toolCallId: 'call_1', name: 'shell', content: MISSING_RESULT_TEXT },
+      { role: 'assistant', toolCalls: [{ id: 'call_1_2', name: 'shell', input: {} }] },
+      { role: 'tool', toolCallId: 'call_1_2', name: 'shell', content: 'second' },
+    ])
+  })
+
   it('gives a call whose arguments never streamed an empty object', () => {
     const sent = mapped(routeFor(), { messages: [assistant([toolCall('call_a', 'shell', '')])] })
     expect(sent.messages[0]).toMatchObject({ toolCalls: [{ id: 'call_a', name: 'shell', input: {} }] })

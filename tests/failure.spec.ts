@@ -36,6 +36,24 @@ describe('status classification', () => {
     expect(translated('QUOTA', 'rate limited', { status: 429 }).code).toBe('RATE_LIMIT')
     expect(translated('QUOTA', 'Insufficient balance', { status: 429 }).code).toBe('QUOTA')
     expect(translated('QUOTA', 'payment required', { status: 402 }).code).toBe('QUOTA')
+    // A quota wording outranks a 401/403 status: an exhausted balance announced
+    // as an auth refusal must still be held, not repeated as AUTH.
+    expect(translated('QUOTA', 'Insufficient balance', { status: 401 }).code).toBe('QUOTA')
+  })
+
+  it('redacts token-shaped spans an upstream error may echo', () => {
+    const echoed = translateFailure(
+      new LLMError('MISSING_CREDENTIAL', 'rejected header Authorization: Bearer sk-secret-value-123 and apiKey=abc123', { status: 401 }),
+      'gateway',
+    )
+    expect(echoed.message).toContain('Authorization: [redacted]')
+    expect(echoed.message).toContain('apiKey: [redacted]')
+    expect(echoed.message).not.toContain('sk-secret-value-123')
+    expect(echoed.message).not.toContain('Bearer sk-secret')
+    const blob = 'A'.repeat(64)
+    const long = translateFailure(new LLMError('TRANSPORT', `bad payload ${blob}`), 'gateway')
+    expect(long.message).toContain('[redacted]')
+    expect(long.message).not.toContain(blob)
   })
 
   it('recognises an oversized prompt beyond the library wordings', () => {

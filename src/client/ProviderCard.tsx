@@ -8,7 +8,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { ServiceLiteTranslate } from './types.ts'
 import {
-  interfaceTypeOf,
   modelsOf,
   problemText,
   protocolLabelKey,
@@ -29,6 +28,8 @@ export interface ProviderCardProps {
   readonly t: ServiceLiteTranslate
   /** Whether the form accepts edits. */
   readonly disabled: boolean
+  /** Whether the route may be dropped: false for a route the composition layer declares. */
+  readonly removable: boolean
   /** Stage a patch onto this profile. */
   readonly onPatch: (patch: ProviderPatch) => void
   /** Remove this provider from the staged document. */
@@ -59,7 +60,7 @@ export function ProviderCard(props: ProviderCardProps): ReactNode {
   const bodyId = useId()
   const routeInputId = useId()
   const models = modelsOf(provider)
-  const protocol = interfaceTypeOf(provider)
+  const protocol = provider.interfaceType
   const enabled = provider.enabled !== false
   const title = provider.displayName?.trim() || route
   const candidate = renameText.trim()
@@ -109,7 +110,7 @@ export function ProviderCard(props: ProviderCardProps): ReactNode {
           >
             {open ? t('close') : t('edit')}
           </ActionButton>
-          {confirmRemove
+          {!props.removable || confirmRemove
             ? null
             : (
               <ActionButton
@@ -125,7 +126,7 @@ export function ProviderCard(props: ProviderCardProps): ReactNode {
         </div>
       </div>
 
-      {confirmRemove
+      {props.removable && confirmRemove
         ? (
           <div className="dsl-note dsl-note--danger" role="alert">
             <div className="dsl-stack" style={styles['grow']}>

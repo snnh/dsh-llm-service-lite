@@ -1,6 +1,6 @@
 /** A local chat-completions provider the adapter's specs talk to over real HTTP. */
 
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 
 /** One running mock provider. */
 export interface MockProvider {
@@ -10,6 +10,8 @@ export interface MockProvider {
   close: () => Promise<void>
   /** Request bodies the provider received, in arrival order. */
   readonly bodies: Record<string, unknown>[]
+  /** Headers of every request the provider received, in arrival order. */
+  readonly headers: IncomingHttpHeaders[]
 }
 
 /** Start a mock that answers every request with the handler's frames. */
@@ -17,7 +19,9 @@ export async function mockProvider(
   handler: (response: ServerResponse, body: Record<string, unknown>) => void,
 ): Promise<MockProvider> {
   const bodies: Record<string, unknown>[] = []
+  const headers: IncomingHttpHeaders[] = []
   const server: Server = createServer((incoming: IncomingMessage, outgoing: ServerResponse) => {
+    headers.push(incoming.headers)
     const chunks: Buffer[] = []
     incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
     incoming.on('end', () => {
@@ -34,6 +38,7 @@ export async function mockProvider(
   return {
     url: `http://127.0.0.1:${address.port}/v1`,
     bodies,
+    headers,
     close: () => new Promise<void>((resolve, reject) => {
       server.close((error) => { if (error === undefined) resolve(); else reject(error) })
     }),

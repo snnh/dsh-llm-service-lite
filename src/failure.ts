@@ -63,8 +63,11 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
     case 'INVALID_TOOL_ARGUMENTS': return 'INVALID_TOOL_ARGUMENTS'
     default: break
   }
-  if (status === 401 || status === 403) return 'AUTH'
+  // A quota wording beats the status check: providers announce an exhausted
+  // balance as 401 or 403 as often as 429, and the harness holds QUOTA while
+  // it repeats AUTH.
   if (isQuotaExceededError(detail) || PROVIDER_QUOTA_EXHAUSTED.test(detail) || status === 402) return 'QUOTA'
+  if (status === 401 || status === 403) return 'AUTH'
   if (isContextWindowExceededError(detail) || PROVIDER_CONTEXT_OVERFLOW.test(detail)) return 'CONTEXT_WINDOW_EXCEEDED'
   if (status === 408 || status === 502 || status === 504) return 'TRANSPORT'
   // A provider that answers 429 without saying why is throttling: the library's
@@ -101,6 +104,20 @@ function codeOf(status: number | undefined, code: string, detail: string): Built
 }
 
 /**
+ * Redact credential-shaped spans from one diagnostic before it leaves the
+ * plugin: an upstream error body sometimes echoes the request headers or a
+ * token fragment, and a failure message is logged and shown in the UI.
+ * @param message - the raw diagnostic.
+ * @returns the diagnostic with token-shaped spans replaced.
+ */
+function redactSecrets(message: string): string {
+  return message
+    .replace(/\b(authorization|x-api-key|api[_-]?key|x-goog-api-key)\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?[^\s,;]+/giu, '$1: [redacted]')
+    .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/giu, '$1 [redacted]')
+    .replace(/[A-Za-z0-9+/]{40,}={0,2}/gu, '[redacted]')
+}
+
+/**
  * Rewrite one failure in the harness vocabulary.
  *
  * A cause that is already an `LlmError` passes through unchanged: the harness
@@ -129,13 +146,13 @@ export function translateFailure(error: unknown, provider?: string, aborted = fa
     if (error.retryAfterMs !== undefined) options.providerRetryAfterMs = error.retryAfterMs
     const route = error.provider ?? provider ?? 'unknown'
     return new LlmError(
-      `llm-service-lite: provider "${route}": ${error.message}`,
+      `llm-service-lite: provider "${route}": ${redactSecrets(error.message)}`,
       codeOf(error.status, error.code, error.message),
       options,
     )
   }
   return new LlmError(
-    `llm-service-lite: provider "${provider ?? 'unknown'}" failed: ${error instanceof Error ? error.message : String(error)}`,
+    `llm-service-lite: provider "${provider ?? 'unknown'}" failed: ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
     'UNKNOWN',
     { cause: error },
   )

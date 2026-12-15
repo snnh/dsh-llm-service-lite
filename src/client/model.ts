@@ -3,9 +3,11 @@
  * the conversions between what the page stages and what the settings document
  * stores.
  *
- * The Host validates every write against the same schema it loads, so this
- * module keeps its checks to what makes a save deserve to be attempted: it
- * never replaces the Host's refusal, it explains the draft before one.
+ * The Host validates every write against the full schema it loads; this
+ * module checks the draft against those same rules for the fields the page
+ * edits, so a save is explained before it is refused. It is a pre-check, not a
+ * replacement: fields the page does not edit (headers, extraBody shape,
+ * catalog, retryPolicy, ...) are left to the Host's refusal.
  *
  * @module @snnh/dsh-llm-service-lite/client/model
  */
@@ -23,13 +25,25 @@ import {
   type InterfaceType,
   type ModelCapabilities,
   type ProfileProblem,
-  type ProviderProfile,
   type ServiceLiteTranslate,
 } from './types.ts'
 import type { ServiceLiteKey } from './locales.ts'
 
 /** Route ids a configuration surface may create: the settings path and the derived credential reference read cleanly. */
 const ROUTE_ID = /^[a-z][a-z0-9._-]*$/u
+
+/**
+ * The grammar a credential reference name follows, as `@deepseek-ai/dsh-credentials`
+ * enforces it: a stored `apiKeyEnv` outside it would be refused when the Host
+ * resolves the profile, so the page refuses it beside the field first.
+ */
+const CREDENTIAL_REF_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
+
+/**
+ * The largest delay a timer accepts, matching the Host schema's bound on
+ * `streamIdleTimeoutMs` (`@deepseek-ai/dsh-timeout`'s `MAX_TIMER_DELAY_MS`).
+ */
+export const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 /** The builder presets the add form offers. */
 export type PresetId =
@@ -376,8 +390,12 @@ function positiveNumber(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
-/** One URL-shaped endpoint, when it is one. */
-function webUrl(value: string): boolean {
+/**
+ * Whether a string is an http(s) URL the adapter may be pointed at.
+ * @param value - the candidate endpoint.
+ * @returns true for a parseable http or https URL.
+ */
+export function webUrl(value: string): boolean {
   try {
     const parsed = new URL(value)
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'
@@ -387,8 +405,8 @@ function webUrl(value: string): boolean {
 }
 
 /**
- * Validate the staged document against the rules the Host enforces at write
- * time, so the page can explain a refusal before one is sent.
+ * Validate the staged document against the rules the Host enforces for the
+ * fields the page edits, so the page can explain a refusal before one is sent.
  * @param config - the staged providers document.
  * @returns every finding, in document order; empty means saveable.
  */
@@ -410,6 +428,9 @@ export function validateConfig(config: ClientConfig): ProfileProblem[] {
     if (provider.baseURL !== undefined && provider.baseURL.length > 0 && !webUrl(provider.baseURL)) {
       problems.push({ path: at(route, 'baseURL'), key: 'baseURLInvalid' })
     }
+    if (provider.apiKeyEnv !== undefined && !CREDENTIAL_REF_NAME.test(provider.apiKeyEnv)) {
+      problems.push({ path: at(route, 'apiKeyEnv'), key: 'credentialRefInvalid' })
+    }
     if (provider.apiKeyEnv !== undefined && provider.apiKey !== undefined) {
       problems.push({ path: at(route, 'apiKeyEnv'), key: 'credentialConflict' })
     }
@@ -422,7 +443,8 @@ export function validateConfig(config: ClientConfig): ProfileProblem[] {
     if (provider.maxConcurrent !== undefined && !positiveInteger(provider.maxConcurrent)) {
       problems.push({ path: at(route, 'maxConcurrent'), key: 'maxConcurrentInvalid' })
     }
-    if (provider.streamIdleTimeoutMs !== undefined && !positiveNumber(provider.streamIdleTimeoutMs)) {
+    if (provider.streamIdleTimeoutMs !== undefined
+      && (!positiveNumber(provider.streamIdleTimeoutMs) || provider.streamIdleTimeoutMs > MAX_TIMER_DELAY_MS)) {
       problems.push({ path: at(route, 'streamIdleTimeoutMs'), key: 'streamIdleTimeoutInvalid' })
     }
     if (provider.defaultContextWindow !== undefined && !positiveInteger(provider.defaultContextWindow)) {
@@ -596,10 +618,10 @@ export const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = {
   enabled: true,
   promptCaching: false,
   includeUsage: false,
-  maxConcurrent: 3,
-  streamIdleTimeoutMs: 300_000,
-  defaultContextWindow: 256_000,
-  defaultMaxTokens: 65_536,
+  maxConcurrent: ROUTE_DEFAULTS.maxConcurrent,
+  streamIdleTimeoutMs: ROUTE_DEFAULTS.streamIdleTimeoutMs,
+  defaultContextWindow: ROUTE_DEFAULTS.defaultContextWindow,
+  defaultMaxTokens: ROUTE_DEFAULTS.defaultMaxTokens,
 }
 
 /**
@@ -649,8 +671,20 @@ export function configCounts(config: ClientConfig): { providers: number; models:
   return { providers, models }
 }
 
-/** Request-body fields the harness owns for every call. */
-const RESERVED_BODY_FIELDS: readonly string[] = ['model', 'messages', 'stream', 'stream_options', 'tools', 'system']
+/**
+ * Request-body fields the harness owns for every call, in the Host's own list
+ * (`src/profiles.ts` `RESERVED_BODY_KEYS`): a mirror because the Host module
+ * pulls node-only code the browser half cannot carry. A test asserts the two
+ * lists stay identical.
+ */
+export const RESERVED_BODY_FIELDS: readonly string[] = [
+  'model', 'messages', 'stream', 'stream_options', 'tools', 'system',
+  'input', 'contents', 'systemInstruction',
+  'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
+]
+
+/** Keys a plain JSON object may not carry: a merge would reach the object's prototype instead. */
+const PROTOTYPE_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype']
 
 /** What one `extraBody` text edit resolved to. */
 export type ExtraBodyParse =
@@ -687,7 +721,7 @@ export function parseExtraBody(text: string): ExtraBodyParse {
     return { kind: 'invalid' }
   }
   if (!isRecord(parsed)) return { kind: 'invalid' }
-  return Object.keys(parsed).some(key => RESERVED_BODY_FIELDS.includes(key))
+  return Object.keys(parsed).some(key => RESERVED_BODY_FIELDS.includes(key) || PROTOTYPE_KEYS.includes(key))
     ? { kind: 'reserved' }
     : { kind: 'object', value: parsed }
 }
@@ -721,9 +755,4 @@ export function protocolLabelKey(
     case 'google-generative-ai': return 'protocolGemini'
     default: return 'protocolChat'
   }
-}
-
-/** The provider's interface type, defaulted for a hand-written profile that names none. */
-export function interfaceTypeOf(provider: ProviderProfile): InterfaceType | undefined {
-  return provider.interfaceType
 }

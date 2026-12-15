@@ -22,6 +22,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import { RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+import { ANTHROPIC_FALLBACK_MAX_TOKENS } from './model-defaults.ts'
 import type { InterfaceType as LibraryInterfaceType } from '@snnh/llm-api'
 
 /**
@@ -151,7 +152,7 @@ export type ToolUpdate = (typeof TOOL_UPDATES)[number]
 export const IMAGE_TOKEN_KINDS = ['area', 'tiles'] as const
 
 /** One visual-token accounting from {@link IMAGE_TOKEN_KINDS}. */
-export type ImageTokenKind = (typeof IMAGE_TOKEN_KINDS)[number]
+type ImageTokenKind = (typeof IMAGE_TOKEN_KINDS)[number]
 
 /**
  * The visual-token accounting one model declares. Only the fields of the
@@ -218,11 +219,12 @@ export const DEFAULT_CONTEXT_WINDOW = 256_000
 
 /**
  * Output capacity a model the profile sizes nowhere falls back to, and the
- * number a blank capacity field shows as inherited. It matches the cap the
- * Anthropic Messages wire sends for a model no family speaks for, so the
- * displayed default and the sent one are the same number.
+ * number a blank capacity field shows as inherited. It is the same constant
+ * the Anthropic Messages wire falls back to for a model no family speaks for
+ * (`ANTHROPIC_FALLBACK_MAX_TOKENS`), so the displayed default and the sent one
+ * cannot drift apart.
  */
-export const DEFAULT_MAX_TOKENS = 64 * 1024
+export const DEFAULT_MAX_TOKENS = ANTHROPIC_FALLBACK_MAX_TOKENS
 
 /**
  * Accumulated base64 image payload one request may carry. The default matches
