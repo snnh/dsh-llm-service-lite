@@ -175,18 +175,21 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promis
     }
     if (signal?.aborted === true) {
       onAbort()
-      return
+    } else {
+      signal?.addEventListener('abort', onAbort, { once: true })
+      timer = setTimeout(() => {
+        finish(() => {
+          reject(new LlmError(
+            `llm-service-lite: model discovery timed out after ${String(DISCOVERY_TIMEOUT_MS)} ms`,
+            'TIMEOUT',
+          ))
+        })
+      }, DISCOVERY_TIMEOUT_MS)
+      timer.unref()
     }
-    signal?.addEventListener('abort', onAbort, { once: true })
-    timer = setTimeout(() => {
-      finish(() => {
-        reject(new LlmError(
-          `llm-service-lite: model discovery timed out after ${String(DISCOVERY_TIMEOUT_MS)} ms`,
-          'TIMEOUT',
-        ))
-      })
-    }, DISCOVERY_TIMEOUT_MS)
-    timer.unref()
+    // Attached even when the caller already cancelled or the timer fired: the
+    // library request outlives this promise, and its settlement has to stay
+    // observed so it cannot surface as an unhandled rejection.
     work.then(
       (value) => { finish(() => { resolve(value) }) },
       (error: unknown) => { finish(() => { reject(error) }) },
