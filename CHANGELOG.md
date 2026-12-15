@@ -4,6 +4,44 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.5.1 — 2026-12-15
+
+The repository review: credentials, request repair, and the settings surfaces
+tightened, with the host and browser halves brought back in line.
+
+- **Credentials.** An inline `apiKey` is judged like a resolved one: trimmed,
+  and a blank or non-header value is refused with `INVALID_CREDENTIAL` naming
+  the setting instead of sending the request unauthenticated. The settings page
+  checks the credential-reference grammar (`^[A-Za-z_][A-Za-z0-9_]*$`) and the
+  timer ceiling before a save, and the inline-key input keeps what was typed
+  while the reference name beside it is edited.
+- **Request repair.** Tool results pair with the assistant turn that asked for
+  them, and a call id a later turn reuses (Gemini's per-response `call_1`) gets
+  a distinct outgoing id for that request so the Messages wire keeps both calls
+  and their results. A cut-off stream closes the blocks it opened before it
+  reports `TRANSPORT`; a usage report charging cache writes only still reaches
+  the reuse ledger.
+- **Hardening.** `extraBody` keys and header names may not reach an object's
+  prototype, model discovery is bounded by a 15 s ceiling, failure diagnostics
+  redact header values, Bearer tokens and long token-shaped runs, a quota
+  wording outranks a 401/403 status, and a catalog file must be a regular file
+  under 16 MiB.
+- **Settings surfaces.** Both surfaces write through the same per-route rules,
+  a composition-declared route is no longer offered for removal, and the Models
+  card detects a moved revision instead of repeating a stale apply. The page
+  mirrors all 15 reserved extra-body fields (and prototype keys) and carries
+  copy for `streamIdleTimeoutInvalid` / `defaultContextWindowInvalid`.
+- **Runtime.** A dropped route's limiter stays until its in-flight work drains,
+  on-demand model declarations are capped per route instance, the discovery
+  handler is async, and the config write hook stops cloning three times per
+  write. The family rule lookup is memoized.
+- **Browser cost and cleanup.** The stylesheet is inserted once per document
+  instead of per card, request images are base64-encoded once per attachment
+  per request, stream accumulation uses chunk arrays, and the settings
+  controller clones once per edit with memoized validation and stored-side
+  comparison. Unused props, style keys, CSS rules and duplicated helpers are
+  gone; comments now match the code.
+
 ## 0.5.0 — 2026-12-13
 
 Prefix reuse, computed once and published for other plugins to display.
