@@ -11,17 +11,18 @@ switches every declared requirement from an exact or tilde pin to a minimum
 bound.
 
 - **Minimum-version requirements.** `peerDependencies` and runtime
-  `dependencies` now use `>=` ranges — `@deepseek-ai/cordis >=4.2.1`,
-  `@deepseek-ai/cordis-plugin-loader >=1.2.1`, the harness packages
-  `>=0.3.0-rc.3`, `@deepseek-ai/schemastery >=3.20.1`, and `@snnh/llm-api
-  >=0.4.1` — so a profile running a newer harness line or a newer library
-  satisfies them without an exact match. `devDependencies` stay pinned to the
-  line the test suite runs against.
-- **The baseline moved, the code did not.** Every harness package's rc.1 → rc.3
-  delta is its version pins and documentation; `cordis` 4.2.0 → 4.2.1,
-  `cordis-plugin-loader` 1.2.0 → 1.2.1, and `schemastery` 3.20.0 → 3.20.1 are
-  manifest-only as well. `pnpm run check` (typecheck, 27 files / 413 tests) and
-  the build pass unchanged.
+  `dependencies` now use `>=` ranges — `@deepseek-ai/cordis >=4.2.0`,
+  `@deepseek-ai/cordis-plugin-loader >=1.2.0`, the harness packages
+  `>=0.3.0-rc.1`, `@deepseek-ai/schemastery >=3.20.0`, and `@snnh/llm-api
+  >=0.4.1` — so a profile on the rc.1 line or any newer harness line, or with a
+  newer library, satisfies them without an exact match. `devDependencies` stay
+  pinned to the rc.3 line the test suite runs against.
+- **The baseline moved, the code did not.** Among the packages this plugin uses,
+  the rc.1 → rc.3 delta is version pins and documentation, plus additive client
+  APIs (`openItem`, `plugins.item.control`) it does not depend on; `cordis`
+  4.2.0 → 4.2.1, `cordis-plugin-loader` 1.2.0 → 1.2.1, and `schemastery`
+  3.20.0 → 3.20.1 are manifest-only as well. `pnpm run check` (typecheck, 27
+  files / 413 tests) and the build pass unchanged.
 - **`minimumReleaseAgeExclude`** in `pnpm-workspace.yaml` names the rc.3 pairs
   pnpm installs beside the previous line's entries, rather than widening the
   freshness window.

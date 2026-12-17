@@ -83,14 +83,14 @@
     "check": "pnpm run typecheck && pnpm run typecheck:tests && pnpm test"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.2.1",
-    "@deepseek-ai/cordis-plugin-loader": ">=1.2.1",
-    "@deepseek-ai/dsh-attachment": ">=0.3.0-rc.3",
-    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.3",
-    "@deepseek-ai/dsh-error": ">=0.3.0-rc.3",
-    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.3",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.3",
-    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.3"
+    "@deepseek-ai/cordis": ">=4.2.0",
+    "@deepseek-ai/cordis-plugin-loader": ">=1.2.0",
+    "@deepseek-ai/dsh-attachment": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis-plugin-loader": {
@@ -98,8 +98,8 @@
     }
   },
   "dependencies": {
-    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.3",
-    "@deepseek-ai/schemastery": ">=3.20.1",
+    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.1",
+    "@deepseek-ai/schemastery": ">=3.20.0",
     "@snnh/llm-api": ">=0.4.1"
   },
   "devDependencies": {

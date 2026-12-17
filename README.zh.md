@@ -116,8 +116,9 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 本包走 `@deepseek-ai/dsh-llm` 的公开缝与 `@deepseek-ai/cordis` 的服务层，因此它面向**已发布的
 harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，而加载它的 profile 本就持有运行时
 使用的那份拷贝。开发基线是 harness `0.3.0-rc.3` 与 `@deepseek-ai/cordis` `4.2.1`——
-`devDependencies` 固定在这条线上，测试套件也在它之上运行；而每个 `peerDependencies`（以及运行时依赖）
-只声明最低版本（`>=`），更新版本的 harness 线无需完全匹配即可满足。它要求 Node 24：
+`devDependencies` 固定在这条线上，测试套件也在它之上运行。每个 `peerDependencies`（以及运行时依赖）
+只声明最低版本（`>=`），最低为 harness `0.3.0-rc.1` 线与 `@deepseek-ai/cordis` `4.2.0`，因此 rc.1
+或任何更新版本的 harness 线无需完全匹配即可满足。它要求 Node 24：
 本包与 `@snnh/llm-api` 都声明 `engines: >=24`，而 harness 这条线的包自身不声明 `engines`。
 
 harness 各条线带来的破坏性变更都已吸收在代码里，不再在文档里复述一遍：`internal/config` 候选钩子把被校验
@@ -132,7 +133,7 @@ harness 各条线带来的破坏性变更都已吸收在代码里，不再在文
 
 ### 线协议库
 
-线协议来自 registry 上的 `@snnh/llm-api`（`^0.4.1`）。这个库有三件事值得在这里说明：
+线协议来自 registry 上的 `@snnh/llm-api`（`>=0.4.1`）。这个库有三件事值得在这里说明：
 
 - **家族用于归组模型，一条路由就是一个家族。** 每条路由声明它本身那一个家族，并让所有模型绑定上去
   （见 `src/runtime.ts` 的 `LLM_API_FAMILY`）。自 0.3.1 起，仅靠 provider 解析的模型只会得到一条

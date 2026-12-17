@@ -153,9 +153,10 @@ This package drives the public seam of `@deepseek-ai/dsh-llm` and the
 rather than a checkout: its peers are the harness packages, and the profile
 that loads it already owns the copies the runtime uses. The development
 baseline is harness `0.3.0-rc.3` with `@deepseek-ai/cordis` `4.2.1` — the
-`devDependencies` pin that line and the test suite runs against it, while every
+`devDependencies` pin that line and the test suite runs against it. Every
 `peerDependencies` (and runtime dependency) entry states only a minimum bound
-(`>=`), so a newer harness line satisfies it without an exact match. It
+(`>=`) at the harness `0.3.0-rc.1` line with `@deepseek-ai/cordis` `4.2.0`, so a
+profile on rc.1 or any newer line satisfies it without an exact match. It
 requires Node 24: this package and `@snnh/llm-api` both
 declare `engines: >=24`, while the harness packages declare no `engines` of
 their own.
@@ -178,7 +179,7 @@ is not something this adapter can carry (see
 
 ### The wire library
 
-The wires come from `@snnh/llm-api` on the registry (`^0.4.1`). Three things
+The wires come from `@snnh/llm-api` on the registry (`>=0.4.1`). Three things
 the library states are worth knowing here:
 
 - **A family groups models, and a route is one.** Each route declares the single
