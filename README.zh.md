@@ -115,8 +115,9 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 
 本包走 `@deepseek-ai/dsh-llm` 的公开缝与 `@deepseek-ai/cordis` 的服务层，因此它面向**已发布的
 harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，而加载它的 profile 本就持有运行时
-使用的那份拷贝。开发基线是 harness `0.3.0-rc.1` 与 `@deepseek-ai/cordis` `4.2.0`——
-`devDependencies` 与 `peerDependencies` 都指向这条线，测试套件也在它之上运行。它要求 Node 24：
+使用的那份拷贝。开发基线是 harness `0.3.0-rc.3` 与 `@deepseek-ai/cordis` `4.2.1`——
+`devDependencies` 固定在这条线上，测试套件也在它之上运行；而每个 `peerDependencies`（以及运行时依赖）
+只声明最低版本（`>=`），更新版本的 harness 线无需完全匹配即可满足。它要求 Node 24：
 本包与 `@snnh/llm-api` 都声明 `engines: >=24`，而 harness 这条线的包自身不声明 `engines`。
 
 harness 各条线带来的破坏性变更都已吸收在代码里，不再在文档里复述一遍：`internal/config` 候选钩子把被校验

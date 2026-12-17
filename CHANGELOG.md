@@ -4,6 +4,28 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.5.2 — 2026-12-17
+
+Follows DeepSeek Harness `0.3.0-rc.3` with `@deepseek-ai/cordis` `4.2.1`, and
+switches every declared requirement from an exact or tilde pin to a minimum
+bound.
+
+- **Minimum-version requirements.** `peerDependencies` and runtime
+  `dependencies` now use `>=` ranges — `@deepseek-ai/cordis >=4.2.1`,
+  `@deepseek-ai/cordis-plugin-loader >=1.2.1`, the harness packages
+  `>=0.3.0-rc.3`, `@deepseek-ai/schemastery >=3.20.1`, and `@snnh/llm-api
+  >=0.4.1` — so a profile running a newer harness line or a newer library
+  satisfies them without an exact match. `devDependencies` stay pinned to the
+  line the test suite runs against.
+- **The baseline moved, the code did not.** Every harness package's rc.1 → rc.3
+  delta is its version pins and documentation; `cordis` 4.2.0 → 4.2.1,
+  `cordis-plugin-loader` 1.2.0 → 1.2.1, and `schemastery` 3.20.0 → 3.20.1 are
+  manifest-only as well. `pnpm run check` (typecheck, 27 files / 413 tests) and
+  the build pass unchanged.
+- **`minimumReleaseAgeExclude`** in `pnpm-workspace.yaml` names the rc.3 pairs
+  pnpm installs beside the previous line's entries, rather than widening the
+  freshness window.
+
 ## 0.5.1 — 2026-12-15
 
 The repository review: credentials, request repair, and the settings surfaces
