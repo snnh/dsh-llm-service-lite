@@ -16,7 +16,7 @@ import { ConcurrencyLimiter } from '../src/limiter.ts'
 import { resolveProfiles, type ResolvedOwcProviderProfile } from '../src/profiles.ts'
 import { LlmApiRuntime } from '../src/runtime.ts'
 import { REPLAY_KIND, REPLAY_VERSION } from '../src/replay.ts'
-import { assistant, image, request, requestImage, system, text, toolCall, toolResult, user } from './messages.ts'
+import { assistant, image, request, requestImage, system, text, toolCall, toolResult, toolResultWith, user } from './messages.ts'
 
 /** A request with one user turn: the library refuses an empty message list. */
 const oneShot = (): ReturnType<typeof request> => request({ messages: [user([text('hi')])] })
@@ -183,6 +183,38 @@ describe('owc profiles adapter', () => {
         { type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.alloc(4).toString('base64')}` } },
       ],
     }])
+  })
+
+  it('carries a tool-result image inside the chat-completions tool message', async () => {
+    const upstream = await provider((response) => { textTurn(response) })
+    running.push(upstream)
+    const adapter = adapterFor(
+      routeFor(upstream.url, { models: [{ id: 'm', capabilities: { modalities: ['text', 'image'] } }] }),
+      () => Promise.resolve('sk-test'),
+      () => attachmentStore(),
+    )
+    await collect(adapter.stream(request({
+      messages: [
+        user([text('read it')], 'u1'),
+        assistant([toolCall('call_a', 'read_image', '{}')], {}, 'a1'),
+        toolResultWith('call_a', [text('the picture'), image('sha256:a')], { id: 'r1' }),
+      ],
+    })))
+    expect(upstream.bodies[0]?.messages).toEqual([
+      { role: 'user', content: 'read it' },
+      {
+        role: 'assistant',
+        tool_calls: [{ id: 'call_a', type: 'function', function: { name: 'read_image', arguments: '{}' } }],
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'call_a',
+        content: [
+          { type: 'text', text: 'the picture' },
+          { type: 'image_url', image_url: { url: `data:image/png;base64,${Buffer.alloc(4).toString('base64')}` } },
+        ],
+      },
+    ])
   })
 
   it('fails an image request without a mounted attachment provider, before the endpoint sees it', async () => {

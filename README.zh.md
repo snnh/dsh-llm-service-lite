@@ -115,7 +115,7 @@ bundle 层之后应用，因此该条目的 `config` 会整体替换那一行的
 
 本包走 `@deepseek-ai/dsh-llm` 的公开缝与 `@deepseek-ai/cordis` 的服务层，因此它面向**已发布的
 harness 版本**而不是某个检出：它的 peer 就是这些 harness 包，而加载它的 profile 本就持有运行时
-使用的那份拷贝。开发基线是 harness `0.3.0-rc.3` 与 `@deepseek-ai/cordis` `4.2.1`——
+使用的那份拷贝。开发基线是 harness `0.3.0-rc.4` 与 `@deepseek-ai/cordis` `4.2.1`——
 `devDependencies` 固定在这条线上，测试套件也在它之上运行。每个 `peerDependencies`（以及运行时依赖）
 只声明最低版本（`>=`），最低为 harness `0.3.0-rc.1` 线与 `@deepseek-ai/cordis` `4.2.0`，因此 rc.1
 或任何更新版本的 harness 线无需完全匹配即可满足。它要求 Node 24：
@@ -133,7 +133,7 @@ harness 各条线带来的破坏性变更都已吸收在代码里，不再在文
 
 ### 线协议库
 
-线协议来自 registry 上的 `@snnh/llm-api`（`>=0.4.1`）。这个库有三件事值得在这里说明：
+线协议来自 registry 上的 `@snnh/llm-api`（`>=0.4.3`）。这个库有三件事值得在这里说明：
 
 - **家族用于归组模型，一条路由就是一个家族。** 每条路由声明它本身那一个家族，并让所有模型绑定上去
   （见 `src/runtime.ts` 的 `LLM_API_FAMILY`）。自 0.3.1 起，仅靠 provider 解析的模型只会得到一条
@@ -326,7 +326,7 @@ providers:
 
 <a id="declare-what-a-model-can-do"></a>
 
-模型条目的 `capabilities` 是对端点的声明，不是猜测：没写的就不声明，写下的要么被履行、要么在声明处被按名拒绝——绝不"接受却无人在用"。`effort` 列出可选的推理档位，其值即线上拼写，取值来自本适配器自己的七档——`minimal` 到 `ultra`——档案只能从中挑出该端点升级经过的子集。这份词表是闭集：写出表外的拼写会在写入档案处被拒绝；词汇表不同的网关先用 `extraBody` 配置那条线的字段，等到某一档值得为所有路由发布时再把它加进词表。`thinking` 列出可接受的思考模式（`enabled`、`disabled`、`adaptive`）。`thinkingStyle` 说明端点如何表达这个开关：`thinking: { type: … }`、顶层 `enable_thinking` 布尔值、始终思考的 `fixed`，或 `effort_only`——"只收档位、没有开关"的显式写法，与省略样式发出的是同一个请求。Gemini 模型声明 `adaptive`：它把选中的档位作为线上的 `thinkingLevel` 发出，并要求返回思考摘要——带签名的答案或调用正是由此而来。`reasoningContent` 声明端点会以 `reasoning_content` 返回思考，这正是后续请求得以回带既有思考的依据。`replayReasoning` 决定这份既有思考是否真的发回：缺省交给模型家族（见下），`true` 表示发回；后续轮次缺它就被拒绝的家族，不允许关闭。`tools` 声明是否允许发送工具声明：关闭的模型收到的请求里没有工具列表，而不是一份会被端点拒绝的清单。`modalities` 声明端点接受哪些输入——`text`、`image`、`video`。其中 `image` 已被承载：保留的图片按模型声明的像素预算（或源尺寸）从附件提供方读取，按模型的字节目标重新编码，并以 base64 内联内容部分发出，具体拼写由线协议自己决定；已被会话卸载的图片则贡献它的占位文本。整条路由累计的请求由 `imageRequestMaxBytes`、`imageRequestMaxImages`、`imageOffloadByteQuantum` 与 `imageOffloadCountQuantum` 约束；超预算的请求以 `IMAGE_OFFLOAD_REQUIRED` 失败并给出必须卸载的最旧图片数量，而不是静默丢弃图片。`video` 被接受并以文件承载：一次视频出现以任何文件都会贡献的句柄文本抵达模型，原生部件要等 harness 自己的视频内容块。`responsesEncryptedReplay` 让 Responses 线索要 `reasoning.encrypted_content`，该库会在下一回合把对应的 reasoning item 原样交回。`systemPromptUpdate` 与 `toolUpdate` 声明 Messages 端点可以被要求的两种"会话中途读取"：把最新的 system 消息读作完整的生效提示词，以及把一次工具变更读作对声明列表中已有工具的启用或停用。声明其中任意一条，harness 才会把 `tool-addition` 与 `tool-removal` 块交给这条路由，而不是每回合重述提示词与工具列表；被推迟的工具，其声明随之带上 `defer_loading`。两条声明在除 Messages 之外的每条线上都会被拒绝——本插件承载的传输里，只有 Messages 有可供读取的中途 `system` 部件。`imageTokens` 声明端点自己的视觉 token 计价——扁平像素网格用 `{ kind: area, per: 750 }`，底价加逐方形瓦片计价用 `{ kind: tiles, tile: 512, base: 85, perTile: 170 }`——token meter 正是据此为含图片的上下文计价；未声明该字段的路由保留 meter 自己的结构化启发式，而不是本适配器臆造的数值。
+模型条目的 `capabilities` 是对端点的声明，不是猜测：没写的就不声明，写下的要么被履行、要么在声明处被按名拒绝——绝不"接受却无人在用"。`effort` 列出可选的推理档位，其值即线上拼写，取值来自本适配器自己的七档——`minimal` 到 `ultra`——档案只能从中挑出该端点升级经过的子集。这份词表是闭集：写出表外的拼写会在写入档案处被拒绝；词汇表不同的网关先用 `extraBody` 配置那条线的字段，等到某一档值得为所有路由发布时再把它加进词表。`thinking` 列出可接受的思考模式（`enabled`、`disabled`、`adaptive`）。`thinkingStyle` 说明端点如何表达这个开关：`thinking: { type: … }`、顶层 `enable_thinking` 布尔值、始终思考的 `fixed`，或 `effort_only`——"只收档位、没有开关"的显式写法，与省略样式发出的是同一个请求。Gemini 模型声明 `adaptive`：它把选中的档位作为线上的 `thinkingLevel` 发出，并要求返回思考摘要——带签名的答案或调用正是由此而来。`reasoningContent` 声明端点会以 `reasoning_content` 返回思考，这正是后续请求得以回带既有思考的依据。`replayReasoning` 决定这份既有思考是否真的发回：缺省交给模型家族（见下），`true` 表示发回；后续轮次缺它就被拒绝的家族，不允许关闭。`tools` 声明是否允许发送工具声明：关闭的模型收到的请求里没有工具列表，而不是一份会被端点拒绝的清单。`modalities` 声明端点接受哪些输入——`text`、`image`、`video`。其中 `image` 已被承载：保留的图片按模型声明的像素预算（或源尺寸）从附件提供方读取，按模型的字节目标重新编码，并以 base64 内联内容部分发出，具体拼写由线协议自己决定；已被会话卸载的图片则贡献它的占位文本。工具返回的保留图片随其工具结果一起发送，Messages、Responses 与 chat-completions 线路均支持（线协议库默认内联发送）；Gemini 原生线拒绝工具结果图片。整条路由累计的请求由 `imageRequestMaxBytes`、`imageRequestMaxImages`、`imageOffloadByteQuantum` 与 `imageOffloadCountQuantum` 约束；超预算的请求以 `IMAGE_OFFLOAD_REQUIRED` 失败并给出必须卸载的最旧图片数量，而不是静默丢弃图片。`video` 被接受并以文件承载：一次视频出现以任何文件都会贡献的句柄文本抵达模型，原生部件要等 harness 自己的视频内容块。`responsesEncryptedReplay` 让 Responses 线索要 `reasoning.encrypted_content`，该库会在下一回合把对应的 reasoning item 原样交回。`systemPromptUpdate` 与 `toolUpdate` 声明 Messages 端点可以被要求的两种"会话中途读取"：把最新的 system 消息读作完整的生效提示词，以及把一次工具变更读作对声明列表中已有工具的启用或停用。声明其中任意一条，harness 才会把 `tool-addition` 与 `tool-removal` 块交给这条路由，而不是每回合重述提示词与工具列表；被推迟的工具，其声明随之带上 `defer_loading`。两条声明在除 Messages 之外的每条线上都会被拒绝——本插件承载的传输里，只有 Messages 有可供读取的中途 `system` 部件。`imageTokens` 声明端点自己的视觉 token 计价——扁平像素网格用 `{ kind: area, per: 750 }`，底价加逐方形瓦片计价用 `{ kind: tiles, tile: 512, base: 85, perTile: 170 }`——token meter 正是据此为含图片的上下文计价；未声明该字段的路由保留 meter 自己的结构化启发式，而不是本适配器臆造的数值。
 
 **家族默认值。** 手写的档案写下作者已知的部分，其余交给模型家族：`src/model-defaults.ts` 是一张经过核对的表，记录主流家族官方文档里的参数——视觉模型接受的图片输入、家族平台自己的推理档位与默认档、思考开关的拼写，以及既有思考是否必须回传。表只填补档案留空的部分，因此档案写下的值永远优先；表里没有条目的模型保留适配器自己的保守答案；表内不设任何采样参数默认，因为各家的可用范围不一致，端点自己的默认胜过臆造的数值。每条都记下出处文档，且只认模型自家平台：中转商或网关对同一模型 id 的要求不作为依据。
 

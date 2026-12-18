@@ -15,8 +15,8 @@
  * model at all.
  *
  * Source: @snnh/llm-api/presets/mainstream-2026-12.config.yaml
- * sha256: 38121a70c2edd7db710e62dcbdfb19a9f5318902415aa1dda5adbda18696c3ec
- * Checked: 2026-12-12 (the preset's own statement)
+ * sha256: cd73b72fabf5b0a1e439110b0469ac863f6b6acb88edbf6d83308280ec8f5768
+ * Checked: 2026-12-17 (the preset's own statement)
  */
 import type { Modality } from './config.ts'
 
@@ -42,7 +42,7 @@ export interface LibraryFamilyDefault {
 export const LIBRARY_PRESET_SOURCE = '@snnh/llm-api/presets/mainstream-2026-12.config.yaml'
 
 /** The date the preset says its own facts were checked against the vendors. */
-export const LIBRARY_PRESET_CHECKED = '2026-12-12'
+export const LIBRARY_PRESET_CHECKED = '2026-12-17'
 
 /** Every family the preset declares, in preset order. */
 export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
@@ -50,6 +50,7 @@ export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
   { family: 'deepseek-responses', match: ['deepseek-flash'], contextWindow: 1000000, maxTokens: 384000, modalities: ['text', 'image'] },
   { family: 'deepseek-anthropic', match: ['deepseek-flash-anthropic', 'deepseek-v4-pro-anthropic'], contextWindow: 1000000, maxTokens: 384000, modalities: ['text', 'image'] },
   { family: 'deepseek-reasoner', match: ['deepseek-reasoner'], contextWindow: 128000, maxTokens: 65536 },
+  { family: 'qwen4', match: ['qwen4'], contextWindow: 1000000, maxTokens: 262144, modalities: ['text', 'image', 'video'] },
   { family: 'qwen3.8', match: ['qwen3.8', 'qwen-flash'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'qwen3.7', match: ['qwen3.7'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image'] },
   { family: 'qwen-coder', match: ['qwen3-coder'], contextWindow: 1000000, maxTokens: 65536 },

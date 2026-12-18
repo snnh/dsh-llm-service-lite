@@ -4,6 +4,25 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.5.3 — 2026-12-18
+
+Follows DeepSeek Harness `0.3.0-rc.4` with `@deepseek-ai/cordis` `4.2.1`, and
+`@snnh/llm-api` `0.4.3`. Minimum bounds stay at the harness `0.3.0-rc.1` line.
+
+- **Tool-result images on chat-completions.** `@snnh/llm-api` `0.4.3` carries
+  tool-result images on `openai-chat-completions` (inline in the tool message
+  by default), so the adapter passes them through inside the tool result. The
+  runtime dependency is now `>=0.4.3`; the Gemini native wire still refuses
+  tool-result images, as the library documents.
+- **Harness baseline moved to `0.3.0-rc.4`.** Every `@deepseek-ai/dsh-*`
+  `devDependency` moves to rc.4 while every declared requirement keeps the
+  rc.1 minimum (`cordis >=4.2.0`, `cordis-plugin-loader >=1.2.0`, the harness
+  packages `>=0.3.0-rc.1`, `schemastery >=3.20.0`). The rc.3 → rc.4 packages
+  used here differ only in version pins and documentation.
+- **Preset refresh.** The regenerated family table picks up the `qwen4` family
+  the 0.4.2 preset added. `pnpm run check` (typecheck, 27 files / 415 tests),
+  the generator check, and the build pass.
+
 ## 0.5.2 — 2026-12-17
 
 Follows DeepSeek Harness `0.3.0-rc.3` with `@deepseek-ai/cordis` `4.2.1`, and

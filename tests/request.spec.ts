@@ -211,6 +211,31 @@ describe('image projection', () => {
     expect(() => mapped(routeFor(), { messages: [user([image('sha256:a')])] }))
       .toThrowError(/without a prepared version/u)
   })
+
+  it('keeps a tool-result image inside the tool message for the library to carry', () => {
+    const versions = new Map([['sha256:a', requestImage('abc', 'image/webp')]])
+    const sent = mapped(routeFor('openai-chat-completions'), {
+      messages: [
+        assistant([toolCall('call_a', 'read_image', '{}')]),
+        toolResultWith('call_a', [text('the picture'), image('sha256:a')]),
+      ],
+    }, versions)
+    expect(sent.messages).toEqual([
+      {
+        role: 'assistant',
+        toolCalls: [{ id: 'call_a', name: 'read_image', input: {} }],
+      },
+      {
+        role: 'tool',
+        toolCallId: 'call_a',
+        name: 'read_image',
+        content: [
+          { type: 'text', text: 'the picture' },
+          { type: 'image', data: 'YWJj', mediaType: 'image/webp' },
+        ],
+      },
+    ])
+  })
 })
 
 describe('reasoning replay', () => {
