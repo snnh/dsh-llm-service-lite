@@ -4,6 +4,35 @@ All notable changes to `@snnh/dsh-llm-service-lite`. The package follows the
 harness line it is built against: `peerDependencies` name that line, while this
 package's own patch releases are independent.
 
+## 0.6.0 — 2026-12-23
+
+Adds decision-model configuration and per-model recommended configuration, and
+moves the plugin to the MITNC-1.0 (MIT + NO CLAUDE) license.
+
+- **Decision-model wires.** Profiles accept `systemone` and `openai-decisions`
+  alongside the chat wires, with library endpoints as defaults, discovery
+  support, protocol labels, and host/client schema parity. The harness LLM seam
+  exposes chat streaming only, so decision routes resolve and configure while
+  their calls wait for a decision seam; decision calls go through the library's
+  `decide()`.
+- **`@snnh/llm-api` `0.4.5`.** The runtime dependency is now `>=0.4.5`. The
+  regenerated family table picks up GLM-5.4 and the refreshed Kimi K3 and
+  decision families, and `extraBody` refuses the library's output-budget fields
+  (`max_tokens`, `max_completion_tokens`, `max_output_tokens`,
+  `maxOutputTokens`) in both the Host and browser guards.
+- **Per-model recommended configuration.** The Models editor offers "Apply
+  recommended" beside each model and in the expanded editor, with a
+  recommendation summary panel (capacities, capabilities, request defaults, and
+  source note); the bulk "Apply all recommended" action remains. The layout,
+  mobile wrapping, singular notices, and localized labels were tightened.
+  `thinkingStyle: adaptive` (Gemini's `thinkingLevel` spelling) is now accepted
+  by the Host schema and the browser editor.
+- **Documentation and license.** Both READMEs were condensed and rewritten. The
+  license is now MITNC-1.0 (source-available; see `LICENSE`), and
+  `package.json` declares `SEE LICENSE IN LICENSE`.
+- **Verification.** Typecheck, 27 files / 425 tests, the family-table drift
+  check, and the build pass.
+
 ## 0.5.3 — 2026-12-18
 
 Follows DeepSeek Harness `0.3.0-rc.4` with `@deepseek-ai/cordis` `4.2.1`, and

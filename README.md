@@ -1,6 +1,6 @@
 # @snnh/dsh-llm-service-lite
 
-English | [中文](README.zh.md) · [![npm](https://img.shields.io/npm/v/@snnh/dsh-llm-service-lite?style=flat-square)](https://www.npmjs.com/package/@snnh/dsh-llm-service-lite) [![license](https://img.shields.io/npm/l/@snnh/dsh-llm-service-lite?style=flat-square)](LICENSE)
+English | [中文](README.zh.md) · [![npm](https://img.shields.io/npm/v/@snnh/dsh-llm-service-lite?style=flat-square)](https://www.npmjs.com/package/@snnh/dsh-llm-service-lite) [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 > **Community plugin, not an official DeepSeek package.** Maintained by [snnh](https://github.com/snnh). DeepSeek doesn't publish or support it; please file issues in this repository.
 
@@ -387,4 +387,4 @@ pnpm run build             # clean, typecheck, host bundle, browser bundle
 
 ## License
 
-MIT. The harness interfaces come from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (also MIT); this plugin is community code maintained by [snnh](https://github.com/snnh).
+[MITNC-1.0 (MIT + NO CLAUDE)](LICENSE) © [snnh](https://github.com/snnh). It is a source-available license, not OSI-approved open source: MIT-style terms for everyone except Anthropic, PBC and its affiliates. The upstream [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) interfaces this plugin targets remain under their own MIT license.

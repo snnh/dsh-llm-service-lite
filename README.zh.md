@@ -1,6 +1,6 @@
 # @snnh/dsh-llm-service-lite
 
-[English](README.md) | 中文 · [![npm](https://img.shields.io/npm/v/@snnh/dsh-llm-service-lite?style=flat-square)](https://www.npmjs.com/package/@snnh/dsh-llm-service-lite) [![license](https://img.shields.io/npm/l/@snnh/dsh-llm-service-lite?style=flat-square)](LICENSE)
+[English](README.md) | 中文 · [![npm](https://img.shields.io/npm/v/@snnh/dsh-llm-service-lite?style=flat-square)](https://www.npmjs.com/package/@snnh/dsh-llm-service-lite) [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 > **社区插件，不是 DeepSeek 官方包。** 由 [snnh](https://github.com/snnh) 维护。DeepSeek 既不发布也不支持它；遇到问题请提到本仓库。
 
@@ -386,4 +386,4 @@ pnpm run build             # 清理、类型检查、host 包、浏览器包
 
 ## 许可证
 
-MIT。本插件实现的 harness 接缝来自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（同为 MIT）；插件本身是由 [snnh](https://github.com/snnh) 维护的社区代码。
+[MITNC-1.0（MIT + NO CLAUDE）](LICENSE) © [snnh](https://github.com/snnh)。这是源码可用（source-available）许可证，不是 OSI 认可的开源许可证：对 Anthropic, PBC 及其关联方以外的所有人提供 MIT 式条款。本插件对接的上游 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 接缝仍遵循其自身的 MIT 许可证。

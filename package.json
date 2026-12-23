@@ -1,6 +1,6 @@
 {
   "name": "@snnh/dsh-llm-service-lite",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "description": "Community plugin for DeepSeek Harness: a lighter LLM service with self-contained provider profiles and a declared model catalog, serving the chat-completions, Anthropic Messages, OpenAI Responses, and Gemini generateContent wires through @snnh/llm-api on the harness LLM seam and configuring its decision-model wires (systemone, openai-decisions).",
   "keywords": [
     "deepseek-harness",
@@ -40,7 +40,7 @@
     "locale/*.json",
     "icon.svg"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
