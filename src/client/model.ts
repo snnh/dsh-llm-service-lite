@@ -680,6 +680,7 @@ export function configCounts(config: ClientConfig): { providers: number; models:
 export const RESERVED_BODY_FIELDS: readonly string[] = [
   'model', 'messages', 'stream', 'stream_options', 'tools', 'system',
   'input', 'contents', 'systemInstruction',
+  'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'maxOutputTokens',
   'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
 ]
 
@@ -748,11 +749,13 @@ export function toggleListValue<T extends string>(values: readonly T[] | undefin
 /** The protocol label key the page translates an interface type with. */
 export function protocolLabelKey(
   protocol: InterfaceType | undefined,
-): 'protocolAnthropic' | 'protocolResponses' | 'protocolGemini' | 'protocolChat' {
+): 'protocolAnthropic' | 'protocolResponses' | 'protocolGemini' | 'protocolSystemOne' | 'protocolOpenAIDecisions' | 'protocolChat' {
   switch (protocol) {
     case 'anthropic-messages': return 'protocolAnthropic'
     case 'openai-responses': return 'protocolResponses'
     case 'google-generative-ai': return 'protocolGemini'
+    case 'systemone': return 'protocolSystemOne'
+    case 'openai-decisions': return 'protocolOpenAIDecisions'
     default: return 'protocolChat'
   }
 }

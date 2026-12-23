@@ -1,7 +1,7 @@
 {
   "name": "@snnh/dsh-llm-service-lite",
   "version": "0.5.3",
-  "description": "Community plugin for DeepSeek Harness: a lighter LLM service with self-contained provider profiles and a declared model catalog, serving the chat-completions, Anthropic Messages, OpenAI Responses, and Gemini generateContent wires through @snnh/llm-api on the harness LLM seam.",
+  "description": "Community plugin for DeepSeek Harness: a lighter LLM service with self-contained provider profiles and a declared model catalog, serving the chat-completions, Anthropic Messages, OpenAI Responses, and Gemini generateContent wires through @snnh/llm-api on the harness LLM seam and configuring its decision-model wires (systemone, openai-decisions).",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -100,7 +100,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.1",
     "@deepseek-ai/schemastery": ">=3.20.0",
-    "@snnh/llm-api": ">=0.4.3"
+    "@snnh/llm-api": ">=0.4.5"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.1",
@@ -122,7 +122,7 @@
     "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
     "@deepseek-ai/dsh-settings": "0.3.0-rc.4",
     "@deepseek-ai/dsh-timeout": "0.3.0-rc.4",
-    "@snnh/llm-api": "^0.4.3",
+    "@snnh/llm-api": "^0.4.5",
     "@types/node": "^24.0.0",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",

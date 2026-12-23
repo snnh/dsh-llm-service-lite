@@ -95,6 +95,23 @@ describe('route facts', () => {
     expect(modelEntryOf(config, 'gemini-4').defaults).not.toHaveProperty('maxTokens')
   })
 
+  it('carries a decision-model route into a library configuration it accepts', () => {
+    const profile = profileOf({ baseURL: undefined, models: [{ id: 'decision-model' }] }, 'systemone')
+    const config = llmApiConfigOf(profile, 'sk-test')
+    expect(providerOf(config)).toMatchObject({
+      id: 'gateway',
+      interfaceType: 'systemone',
+      baseUrl: 'https://api.typesafe.ai/v1',
+      apiKey: 'sk-test',
+    })
+    expect(modelEntryOf(config, 'decision-model')).toMatchObject({
+      contextWindow: 256_000,
+      maxOutput: 65_536,
+      capabilities: { modalities: ['text', 'image'] },
+    })
+    expect(createLLM(config).validate()).toEqual([])
+  })
+
   it('states no thinking modes for a model that declared none', () => {
     // An empty list would claim the endpoint accepts no mode at all, which is
     // what turns an effort-bearing request into a refusal; a profile that said

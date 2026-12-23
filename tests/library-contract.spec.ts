@@ -5,8 +5,8 @@
  * This plugin refuses such a key in `extraBody` earlier than the library would,
  * and names the provider while doing it — which is only worth anything while
  * the two lists agree. The library's set grows with its features (0.4.1 added
- * the background lifecycle's fields), so the comparison lives in the suite
- * rather than in a review.
+ * the background lifecycle's fields and 0.4.5 the output budgets), so the
+ * comparison lives in the suite rather than in a review.
  */
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'

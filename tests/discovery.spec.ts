@@ -145,6 +145,17 @@ describe('draft interrogation', () => {
     expect(upstream.requests[1]?.headers.authorization).toBe('Bearer sk-responses')
   })
 
+  it('interrogates a decision route with bearer auth through the library', async () => {
+    const upstream = await serving(response => json(response, { data: [{ id: 'decision-model' }] }))
+    await expect(discoverEndpointModels(upstream.url, 'sk-dec', undefined, { api: 'systemone' }))
+      .resolves.toEqual([{ id: 'decision-model' }])
+    await expect(discoverEndpointModels(upstream.url, 'sk-dec2', undefined, { api: 'openai-decisions' }))
+      .resolves.toEqual([{ id: 'decision-model' }])
+    expect(upstream.requests.map(request => request.path)).toEqual(['/models', '/models'])
+    expect(upstream.requests[0]?.headers.authorization).toBe('Bearer sk-dec')
+    expect(upstream.requests[1]?.headers.authorization).toBe('Bearer sk-dec2')
+  })
+
   it('interrogates an Anthropic route with its own credential spelling', async () => {
     const upstream = await serving(response => json(response, {
       data: [{ id: 'claude-x', display_name: 'Claude X' }],

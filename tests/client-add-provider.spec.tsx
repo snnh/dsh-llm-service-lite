@@ -42,6 +42,8 @@ describe('AddProviderForm', () => {
     expect(html).toContain(en.presetOpenrouter)
     expect(html).toContain(en.route)
     expect(html).toContain(en.protocol)
+    expect(html).toContain(en.protocolSystemOne)
+    expect(html).toContain(en.protocolOpenAIDecisions)
     expect(html).toContain(en.baseURL)
     expect(html).toContain(en.secret)
     expect(html).toContain(en.connectionTest)

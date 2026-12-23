@@ -26,7 +26,7 @@ export type ServiceLiteKey =
   | 'extraBody' | 'extraBodyHint' | 'extraBodyInvalid' | 'extraBodyReserved'
   | 'thinkingAdaptive' | 'thinkingEnabled' | 'thinkingDisabled'
   | 'thinkingStyleThinking' | 'thinkingStyleFixed' | 'thinkingStyleEnableThinking'
-  | 'thinkingStyleEffortOnly'
+  | 'thinkingStyleEffortOnly' | 'thinkingStyleAdaptive'
   | 'create' | 'cancel' | 'edit' | 'close' | 'remove' | 'removeConfirm' | 'removeConfirmDetail'
   | 'route' | 'routeHint' | 'routeRequired' | 'routeReserved' | 'routeTaken' | 'routePattern'
   | 'renameTitle' | 'rename' | 'renameHint'
@@ -39,16 +39,17 @@ export type ServiceLiteKey =
   | 'defaultContext' | 'defaultMaxTokens' | 'defaultCapacityHint'
   | 'labelIncludeUsage' | 'labelPromptCaching' | 'includeUsageHint' | 'promptCachingHint'
   | 'modelsTitle' | 'modelsHint' | 'modelsEmptyTitle' | 'modelsFilteredEmpty' | 'searchModels' | 'searchModelsPlaceholder'
-  | 'modelDefaults' | 'modelDefaultsHint' | 'modelDefaultsNone' | 'modelDefaultsApplied' | 'modelDefaultsAppliedSome' | 'modelDefaultsPending'
+  | 'modelDefaults' | 'modelDefaultsHint' | 'modelDefaultsNone' | 'modelDefaultsApplied' | 'modelDefaultsAppliedOne' | 'modelDefaultsAppliedSome' | 'modelDefaultsPending' | 'modelDefaultsPendingOne'
   | 'modelsEmpty' | 'addModel' | 'removeModel' | 'modelCount'
   | 'modelId' | 'modelName' | 'modelIdPlaceholder' | 'modelUntitled' | 'contextWindow' | 'maxTokens' | 'modelBudgetHint'
   | 'capabilities' | 'modalities' | 'modalityText' | 'modalityImage' | 'modalityVideo'
   | 'effort' | 'effortHint' | 'effortMinimal' | 'effortLow' | 'effortMedium' | 'effortHigh' | 'effortXhigh' | 'effortMax' | 'effortUltra'
   | 'effortEmptyHint' | 'effortRecommendation' | 'effortUnsetShort' | 'thinking' | 'thinkingHint' | 'thinkingStyle' | 'thinkingStyleDefault'
   | 'reasoningCount' | 'toolsOff' | 'editModel' | 'useRecommended'
-  | 'recommendedCapabilities' | 'noRecommendation'
+  | 'recommendedConfig' | 'recommendedApplied' | 'requestDefaults' | 'replayReasoning' | 'replayReasoningOff'
   | 'reasoningContent' | 'tools' | 'responsesEncryptedReplay'
   | 'advancedTitle' | 'advancedHint' | 'protocolAnthropic' | 'protocolChat' | 'protocolResponses' | 'protocolGemini'
+  | 'protocolSystemOne' | 'protocolOpenAIDecisions'
   | 'protocolRequired' | 'baseURLInvalid' | 'credentialConflict' | 'credentialRefInvalid'
   | 'promptCachingProtocol' | 'includeUsageProtocol'
   | 'maxConcurrentInvalid' | 'streamIdleTimeoutInvalid' | 'defaultContextWindowInvalid' | 'defaultMaxTokensInvalid'
@@ -130,6 +131,7 @@ export const en: Record<ServiceLiteKey, string> = {
   thinkingStyleFixed: 'thinking object (fixed spelling)',
   thinkingStyleEnableThinking: 'enable_thinking boolean',
   thinkingStyleEffortOnly: 'Effort only (reasoning_effort)',
+  thinkingStyleAdaptive: 'Gemini thinkingLevel (adaptive)',
   create: 'Create',
   cancel: 'Cancel',
   edit: 'Edit',
@@ -183,17 +185,19 @@ export const en: Record<ServiceLiteKey, string> = {
   includeUsageHint: 'Asks the chat-completions stream to end with a usage report.',
   promptCachingHint: 'Sends cache breakpoints with Anthropic Messages requests.',
   modelsTitle: 'Models',
-  modelsHint: 'Models inherit this route’s endpoint. Expand one to edit its capacities and capabilities.',
+  modelsHint: 'Models inherit this route’s endpoint. Expand one to edit it, or apply its recommended configuration from the list.',
   modelsEmptyTitle: 'No models yet',
   modelsFilteredEmpty: 'No model matches this filter.',
   searchModels: 'Filter',
   searchModelsPlaceholder: 'Filter by id or name',
-  modelDefaults: 'Fill capabilities',
-  modelDefaultsHint: 'Uses the adapter’s documented family defaults for fields a model leaves open.',
-  modelDefaultsNone: 'Every model already has the documented defaults, or none matched.',
-  modelDefaultsApplied: 'Filled documented defaults for {count} models.',
-  modelDefaultsAppliedSome: 'Filled documented defaults for {count} models; {unmatched} had no known defaults.',
-  modelDefaultsPending: '{count} models can use documented defaults',
+  modelDefaults: 'Apply all recommended',
+  modelDefaultsHint: 'Uses the adapter’s documented family defaults for every open field a model has — capacities, capabilities, and request defaults.',
+  modelDefaultsNone: 'Every model already matches the recommended configuration, or none matched a documented family.',
+  modelDefaultsApplied: 'Applied recommended configuration for {count} models.',
+  modelDefaultsAppliedOne: 'Applied recommended configuration for “{model}”.',
+  modelDefaultsAppliedSome: 'Applied recommended configuration for {count} models; {unmatched} had no known defaults.',
+  modelDefaultsPending: '{count} models can apply recommended configuration',
+  modelDefaultsPendingOne: '1 model can apply recommended configuration',
   modelsEmpty: 'No model declared yet. Requests may still name an id, which is served from the route defaults.',
   addModel: 'Add model',
   removeModel: 'Remove model',
@@ -225,9 +229,12 @@ export const en: Record<ServiceLiteKey, string> = {
   reasoningCount: 'Reasoning: {count}',
   toolsOff: 'No tools',
   editModel: 'Edit model',
-  useRecommended: 'Use recommended',
-  recommendedCapabilities: 'Documented defaults',
-  noRecommendation: 'No researched defaults for this family.',
+  useRecommended: 'Apply recommended',
+  recommendedConfig: 'Recommended configuration',
+  recommendedApplied: 'Applied',
+  requestDefaults: 'Request defaults',
+  replayReasoning: 'Replays prior reasoning',
+  replayReasoningOff: 'Does not replay prior reasoning',
   thinking: 'Thinking modes',
   thinkingHint: 'Select every mode this endpoint accepts.',
   thinkingStyle: 'Thinking switch',
@@ -241,6 +248,8 @@ export const en: Record<ServiceLiteKey, string> = {
   protocolChat: 'OpenAI chat completions',
   protocolResponses: 'OpenAI Responses',
   protocolGemini: 'Google Gemini (generateContent)',
+  protocolSystemOne: 'TypeSafe System One (decision)',
+  protocolOpenAIDecisions: 'OpenAI Decisions (decision)',
   protocolRequired: 'A wire protocol is required.',
   baseURLInvalid: 'The endpoint must be an http(s) URL.',
   credentialConflict: 'Name either a credential reference or an inline key, not both.',
@@ -365,6 +374,7 @@ export const zh: Record<ServiceLiteKey, string> = {
   thinkingStyleFixed: 'thinking 对象（固定写法）',
   thinkingStyleEnableThinking: 'enable_thinking 布尔值',
   thinkingStyleEffortOnly: '仅 reasoning_effort（只发档位）',
+  thinkingStyleAdaptive: 'Gemini thinkingLevel（自适应）',
   create: '创建',
   cancel: '取消',
   edit: '编辑',
@@ -418,17 +428,19 @@ export const zh: Record<ServiceLiteKey, string> = {
   includeUsageHint: '让 chat-completions 流在结束时附带用量报告。',
   promptCachingHint: '在 Anthropic Messages 请求里发送缓存断点。',
   modelsTitle: '模型',
-  modelsHint: '模型继承本路由的端点。展开一个模型即可编辑容量与能力。',
+  modelsHint: '模型继承本路由的端点。展开即可编辑，也可直接在列表中采用该模型的推荐配置。',
   modelsEmptyTitle: '还没有模型',
   modelsFilteredEmpty: '没有匹配当前筛选的模型。',
   searchModels: '筛选',
   searchModelsPlaceholder: '按 id 或名称筛选',
-  modelDefaults: '补全能力',
-  modelDefaultsHint: '按适配器已核对的家族默认值，补全模型留空的能力字段。',
-  modelDefaultsNone: '所有模型已具备默认值，或没有匹配到已知家族。',
-  modelDefaultsApplied: '已为 {count} 个模型补全家族默认值。',
-  modelDefaultsAppliedSome: '已补全 {count} 个模型；{unmatched} 个没有已知默认值。',
-  modelDefaultsPending: '{count} 个模型可按文档补全',
+  modelDefaults: '全部采用推荐配置',
+  modelDefaultsHint: '按适配器已核对的家族默认值，补全模型留空的容量、能力与请求默认值。',
+  modelDefaultsNone: '所有模型都已符合推荐配置，或没有匹配到已知家族。',
+  modelDefaultsApplied: '已为 {count} 个模型采用推荐配置。',
+  modelDefaultsAppliedOne: '已为「{model}」采用推荐配置。',
+  modelDefaultsAppliedSome: '已为 {count} 个模型采用推荐配置；{unmatched} 个没有已知默认值。',
+  modelDefaultsPending: '{count} 个模型可采用推荐配置',
+  modelDefaultsPendingOne: '1 个模型可采用推荐配置',
   modelsEmpty: '还没有声明模型。请求仍可直接点名某个 id，由路由默认值服务。',
   addModel: '添加模型',
   removeModel: '删除模型',
@@ -460,9 +472,12 @@ export const zh: Record<ServiceLiteKey, string> = {
   reasoningCount: '推理 {count} 档',
   toolsOff: '无工具',
   editModel: '编辑模型',
-  useRecommended: '使用推荐',
-  recommendedCapabilities: '文档默认值',
-  noRecommendation: '没有该家族的核对默认值。',
+  useRecommended: '采用推荐',
+  recommendedConfig: '推荐配置',
+  recommendedApplied: '已采用',
+  requestDefaults: '请求默认值',
+  replayReasoning: '回放既有推理',
+  replayReasoningOff: '不回放既有推理',
   thinking: '思考模式',
   thinkingHint: '选择该端点接受的每个思考模式。',
   thinkingStyle: '思考开关写法',
@@ -476,6 +491,8 @@ export const zh: Record<ServiceLiteKey, string> = {
   protocolChat: 'OpenAI chat completions',
   protocolResponses: 'OpenAI Responses',
   protocolGemini: 'Google Gemini（generateContent）',
+  protocolSystemOne: 'TypeSafe System One（决策模型）',
+  protocolOpenAIDecisions: 'OpenAI Decisions（决策模型）',
   protocolRequired: '必须指定线协议。',
   baseURLInvalid: '端点必须是 http(s) URL。',
   credentialConflict: '凭据引用与内联密钥只能二选一。',

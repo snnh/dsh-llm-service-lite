@@ -15,8 +15,8 @@
  * model at all.
  *
  * Source: @snnh/llm-api/presets/mainstream-2026-12.config.yaml
- * sha256: cd73b72fabf5b0a1e439110b0469ac863f6b6acb88edbf6d83308280ec8f5768
- * Checked: 2026-12-17 (the preset's own statement)
+ * sha256: a9e6f25eb5135cd4c0c0b9de85aaea1f7e6c8b35238b0bc52f55af427569dc30
+ * Checked: 2026-12-23 (the preset's own statement)
  */
 import type { Modality } from './config.ts'
 
@@ -42,7 +42,7 @@ export interface LibraryFamilyDefault {
 export const LIBRARY_PRESET_SOURCE = '@snnh/llm-api/presets/mainstream-2026-12.config.yaml'
 
 /** The date the preset says its own facts were checked against the vendors. */
-export const LIBRARY_PRESET_CHECKED = '2026-12-17'
+export const LIBRARY_PRESET_CHECKED = '2026-12-23'
 
 /** Every family the preset declares, in preset order. */
 export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
@@ -54,10 +54,11 @@ export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
   { family: 'qwen3.8', match: ['qwen3.8', 'qwen-flash'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'qwen3.7', match: ['qwen3.7'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image'] },
   { family: 'qwen-coder', match: ['qwen3-coder'], contextWindow: 1000000, maxTokens: 65536 },
+  { family: 'glm-5.4', match: ['glm-5.4'], contextWindow: 1000000, maxTokens: 128000, modalities: ['text', 'image', 'video'] },
   { family: 'glm-5.3', match: ['glm-5.3'], contextWindow: 1000000, maxTokens: 128000 },
   { family: 'glm-5.2', match: ['glm-5.2'], contextWindow: 1000000, maxTokens: 128000 },
   { family: 'glm-5', match: ['glm-5', 'glm-4'], contextWindow: 1000000, maxTokens: 128000 },
-  { family: 'kimi-k3', match: ['kimi-k3'], contextWindow: 1000000, maxTokens: 128000, modalities: ['text', 'image'] },
+  { family: 'kimi-k3', match: ['kimi-k3'], contextWindow: 1000000, maxTokens: 1048576, modalities: ['text', 'image', 'video'] },
   { family: 'kimi-k2.7', match: ['kimi-k2.7'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'kimi-k2.6', match: ['kimi-k2.6'], contextWindow: 256000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'kimi-for-coding', match: ['kimi-for-coding'], contextWindow: 256000, maxTokens: 65536 },
@@ -82,6 +83,12 @@ export const LIBRARY_FAMILY_DEFAULTS: readonly LibraryFamilyDefault[] = [
   { family: 'gemini-3.8', match: ['gemini-3.8'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image', 'video'] },
   { family: 'grok', match: ['grok-'], contextWindow: 500000, maxTokens: 65536, modalities: ['text', 'image'] },
   { family: 'mistral', match: ['mistral-', 'magistral-'], contextWindow: 1000000, maxTokens: 65536, modalities: ['text', 'image'] },
+  { family: 'qwen-decision', match: ['decision-model'], contextWindow: 268288, maxTokens: 4096, modalities: ['text', 'image'] },
+  { family: 'jev', match: ['jev-'], contextWindow: 64000, maxTokens: 4096, modalities: ['text', 'image'] },
+  { family: 'perplexity-decider', match: ['pplx-decider', 'guardian-'], contextWindow: 256000, maxTokens: 4096, modalities: ['text', 'image'] },
+  { family: 'microsoft-decision', match: ['microsoft-decision'], contextWindow: 32767, maxTokens: 4096, modalities: ['text', 'image'] },
+  { family: 'clef', match: ['clef'], contextWindow: 65536, maxTokens: 4096, modalities: ['text', 'image'] },
+  { family: 'openai-decisions', match: ['^gpt-6-luna-decisions$'], contextWindow: 1050000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'or-anthropic', match: ['anthropic/'], contextWindow: 1000000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'or-openai', match: ['openai/'], contextWindow: 400000, maxTokens: 128000, modalities: ['text', 'image'] },
   { family: 'or-google', match: ['google/'], contextWindow: 1048576, maxTokens: 65536, modalities: ['text', 'image', 'video'] },

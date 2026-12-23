@@ -36,12 +36,20 @@ import type { InterfaceType as LibraryInterfaceType } from '@snnh/llm-api'
  * surfaces. It is not the vendor's OpenAI-compatible mount: that endpoint is
  * an `openai-chat-completions` route, and this protocol is the native one that
  * carries thought signatures, thinking levels, and video parts.
+ *
+ * `systemone` and `openai-decisions` are the library's decision-model wires,
+ * accepted here so their endpoints and models can be configured alongside the
+ * chat routes. The harness LLM seam exposes chat streaming only, so a profile
+ * on either decision wire resolves and is addressable but does not serve a
+ * chat call; decision calls run through the library's `decide()`.
  */
 export const INTERFACE_TYPES = [
   'openai-chat-completions',
   'anthropic-messages',
   'openai-responses',
   'google-generative-ai',
+  'systemone',
+  'openai-decisions',
 ] as const
 
 /** One wire protocol name from {@link INTERFACE_TYPES}. */
@@ -52,14 +60,17 @@ export type InterfaceType = (typeof INTERFACE_TYPES)[number]
  *
  * The two vocabularies differ in exactly one place: the library calls Gemini's
  * wire `gemini-generate-content`, while this adapter spells it the way the
- * harness does. The mapping lives beside the vocabulary so a request path and a
- * discovery draft translate a protocol the same way.
+ * harness does. The decision wires keep the library's own spelling. The
+ * mapping lives beside the vocabulary so a request path, a discovery draft,
+ * and a runtime configuration translate a protocol the same way.
  */
 export const LIBRARY_INTERFACE_TYPES: Readonly<Record<InterfaceType, LibraryInterfaceType>> = {
   'openai-chat-completions': 'openai-chat-completions',
   'anthropic-messages': 'anthropic-messages',
   'openai-responses': 'openai-responses',
   'google-generative-ai': 'gemini-generate-content',
+  'systemone': 'systemone',
+  'openai-decisions': 'openai-decisions',
 }
 
 /** One protocol this adapter serves. */
@@ -109,7 +120,7 @@ export type ThinkingMode = (typeof THINKING_MODES)[number]
  * request without an effort and keeps thoughts on, and `effort_only` sends the
  * level with no switch at all, which is what a model that always thinks wants.
  */
-export const THINKING_STYLES = ['thinking', 'fixed', 'enable_thinking', 'effort_only'] as const
+export const THINKING_STYLES = ['thinking', 'fixed', 'enable_thinking', 'effort_only', 'adaptive'] as const
 
 /** One thinking wire style from {@link THINKING_STYLES}. */
 export type ThinkingStyle = (typeof THINKING_STYLES)[number]

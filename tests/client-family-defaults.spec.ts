@@ -8,13 +8,64 @@
  * invented.
  */
 import { describe, expect, it } from 'vitest'
-import { applyModelDefaults } from '../src/client/family-defaults.ts'
+import { applyModelDefaults, applyModelDefaultsToModel } from '../src/client/family-defaults.ts'
+import { validateConfig } from '../src/client/model.ts'
 import type { ClientModel, ClientProvider } from '../src/client/types.ts'
 
 /** One staged profile with a chat-completions wire unless a test says otherwise. */
 function provider(overrides: ClientProvider = {}): ClientProvider {
   return { interfaceType: 'openai-chat-completions', ...overrides }
 }
+
+describe('applyModelDefaultsToModel', () => {
+  it('fills one matched model without touching the input', () => {
+    const staged: ClientModel = { id: 'deepseek-v4-pro' }
+    const outcome = applyModelDefaultsToModel(staged, 'openai-chat-completions')
+    expect(outcome.matched).toBe(true)
+    expect(outcome.fields).toContain('contextWindow')
+    expect(outcome.model.contextWindow).toBe(1_000_000)
+    expect(outcome.model.capabilities?.reasoningContent).toBe(true)
+    expect(outcome.note).toMatch(/DeepSeek/)
+    expect(staged).toEqual({ id: 'deepseek-v4-pro' })
+  })
+
+  it('reports a model no family speaks for as unmatched and unchanged', () => {
+    const staged: ClientModel = { id: 'my-private-gateway-model' }
+    const outcome = applyModelDefaultsToModel(staged, 'openai-chat-completions')
+    expect(outcome).toEqual({ model: staged, matched: false, fields: [] })
+    expect(applyModelDefaultsToModel({ id: '' }, 'openai-chat-completions').matched).toBe(false)
+  })
+
+  it('produces a profile the page validates and leaves nothing pending on re-apply', () => {
+    const cases = [
+      ['deepseek-v4-pro', 'openai-chat-completions'],
+      ['claude-sonnet-5', 'anthropic-messages'],
+      ['gemini-4', 'google-generative-ai'],
+    ] as const
+    for (const [id, interfaceType] of cases) {
+      const outcome = applyModelDefaultsToModel({ id }, interfaceType)
+      expect(outcome.matched, id).toBe(true)
+      expect(outcome.fields.length, id).toBeGreaterThan(0)
+      expect(validateConfig({
+        providers: { alpha: { interfaceType, baseURL: 'https://gateway.test/v1', models: [outcome.model] } },
+      }), id).toEqual([])
+      expect(applyModelDefaultsToModel(outcome.model, interfaceType).fields, id).toEqual([])
+    }
+  })
+
+  it('keeps values the model already states and reports only the open fields', () => {
+    const outcome = applyModelDefaultsToModel({
+      id: 'deepseek-v4-pro',
+      contextWindow: 1234,
+      capabilities: { modalities: ['image'] },
+    }, 'openai-chat-completions')
+    expect(outcome.model.contextWindow).toBe(1234)
+    expect(outcome.model.capabilities?.modalities).toEqual(['image'])
+    expect(outcome.fields).not.toContain('contextWindow')
+    expect(outcome.fields).not.toContain('capabilities.modalities')
+    expect(outcome.fields).toContain('maxTokens')
+  })
+})
 
 describe('applyModelDefaults', () => {
   it('fills the researched capacity and capability declarations for a matched model', () => {

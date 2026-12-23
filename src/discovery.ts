@@ -22,7 +22,7 @@ import { INTERFACE_TYPES, LIBRARY_INTERFACE_TYPES, type ServedInterfaceType } fr
 import { translateFailure } from './failure.ts'
 import { LLM_API_FAMILY } from './runtime.ts'
 
-/** The protocol a draft declares; the three this plugin serves. */
+/** The protocol a draft declares; one of the protocols this plugin carries. */
 export interface DiscoverEndpointModelsOptions {
   /**
    * Protocol the draft speaks, spelled the way a profile spells it; omission

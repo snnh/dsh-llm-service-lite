@@ -161,11 +161,17 @@ describe('validateConfig', () => {
     expect(problemKeys({ interfaceType: 'google-generative-ai', promptCaching: true, includeUsage: true }))
       .toEqual(['promptCachingProtocol', 'includeUsageProtocol'])
     expect(problemKeys({ interfaceType: 'google-generative-ai' })).toEqual([])
+    expect(problemKeys({ interfaceType: 'systemone', promptCaching: true, includeUsage: true }))
+      .toEqual(['promptCachingProtocol', 'includeUsageProtocol'])
+    expect(problemKeys({ interfaceType: 'systemone' })).toEqual([])
+    expect(problemKeys({ interfaceType: 'openai-decisions' })).toEqual([])
   })
 
-  it('accepts the Gemini protocol the page offers', () => {
+  it('accepts the protocols the page offers', () => {
     expect(protocolLabelKey('google-generative-ai')).toBe('protocolGemini')
     expect(protocolLabelKey('anthropic-messages')).toBe('protocolAnthropic')
+    expect(protocolLabelKey('systemone')).toBe('protocolSystemOne')
+    expect(protocolLabelKey('openai-decisions')).toBe('protocolOpenAIDecisions')
   })
 
   it('refuses invalid route-level numbers', () => {
@@ -250,6 +256,13 @@ describe('validateConfig', () => {
       key: 'thinkingUnknown',
       params: { value: 'always' },
     })
+  })
+
+  it('accepts adaptive as a thinking-switch spelling', () => {
+    expect(problemKeys({
+      interfaceType: 'google-generative-ai',
+      models: [{ id: 'gemini-4', capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' } }],
+    })).toEqual([])
   })
 
   it('refuses a thinking-switch spelling outside the shared vocabulary', () => {

@@ -9,8 +9,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ServiceLiteKey } from './locales.ts'
 import type { ServiceLiteTranslate } from './types.ts'
-import { applyModelDefaults } from './family-defaults.ts'
-import { declaredDefaultsOf } from '../model-defaults.ts'
+import { applyModelDefaults, applyModelDefaultsToModel, type ModelDefaultApplication } from './family-defaults.ts'
+import { declaredDefaultsOf, type DeclaredModelDefault } from '../model-defaults.ts'
 import { applyPatch, capabilitiesOf, modelsOf, toggleListValue } from './model.ts'
 import {
   EFFORT_LEVELS,
@@ -65,6 +65,7 @@ const THINKING_STYLE_LABEL: Readonly<Record<ThinkingStyle, ServiceLiteKey>> = {
   fixed: 'thinkingStyleFixed',
   enable_thinking: 'thinkingStyleEnableThinking',
   effort_only: 'thinkingStyleEffortOnly',
+  adaptive: 'thinkingStyleAdaptive',
 }
 
 /** Props one provider's model editor receives. */
@@ -90,24 +91,54 @@ function compactTokens(value: number): string {
   return String(value)
 }
 
-/** The documented capabilities for one model id, when the family table knows it. */
-function suggestedCapabilities(id: string, protocol: InterfaceType | undefined): ModelCapabilities | undefined {
-  const trimmed = id.trim()
-  if (trimmed.length === 0) return undefined
-  const declared = declaredDefaultsOf(trimmed, protocol)
-  return declared?.capabilities as unknown as ModelCapabilities | undefined
+/** The label a model is shown under in notices and headings. */
+function modelLabel(model: ClientModel, t: ServiceLiteTranslate): string {
+  return model.id.trim().length === 0 ? t('modelUntitled') : model.id
 }
 
-/** Whether a profile field is absent, including a schema-materialized empty list. */
-function isUnset(value: unknown): boolean {
-  return value === undefined || (Array.isArray(value) && value.length === 0)
-}
-
-/** Whether any documented capability is still absent from the model. */
-function hasMissingSuggestion(current: ModelCapabilities, suggested: ModelCapabilities | undefined): boolean {
-  if (suggested === undefined) return false
-  return (['modalities', 'effort', 'thinking', 'thinkingStyle', 'reasoningContent', 'replayReasoning'] as const)
-    .some(key => isUnset(current[key]) && suggested[key] !== undefined)
+/**
+ * The documented values one model's recommended configuration carries, as
+ * compact translated items for the detail editor.
+ * @param declared - the family rule's declarations, when it has an entry.
+ * @param t - page dictionary.
+ * @returns the summary items, empty when the rule documents nothing.
+ */
+function recommendationItems(declared: DeclaredModelDefault, t: ServiceLiteTranslate): string[] {
+  const items: string[] = []
+  if (declared.contextWindow !== undefined) {
+    items.push(`${t('contextWindow')}: ${compactTokens(declared.contextWindow)}`)
+  }
+  if (declared.maxTokens !== undefined) {
+    items.push(`${t('maxTokens')}: ${compactTokens(declared.maxTokens)}`)
+  }
+  const capabilities = (declared.capabilities ?? {}) as ModelCapabilities
+  if ((capabilities.modalities ?? []).length > 0) {
+    const modalities = (capabilities.modalities ?? [])
+      .map(modality => t(modality === 'text' ? 'modalityText' : modality === 'image' ? 'modalityImage' : 'modalityVideo'))
+      .join(' / ')
+    items.push(`${t('modalities')}: ${modalities}`)
+  }
+  if ((capabilities.effort ?? []).length > 0) {
+    const effort = (capabilities.effort ?? []).map(level => t(EFFORT_LABEL[level])).join(' / ')
+    items.push(`${t('effort')}: ${effort}`)
+  }
+  if ((capabilities.thinking ?? []).length > 0) {
+    const thinking = (capabilities.thinking ?? []).map(mode => t(THINKING_LABEL[mode])).join(' / ')
+    items.push(`${t('thinking')}: ${thinking}`)
+  }
+  if (capabilities.thinkingStyle !== undefined) {
+    items.push(`${t('thinkingStyle')}: ${t(THINKING_STYLE_LABEL[capabilities.thinkingStyle])}`)
+  }
+  if (capabilities.reasoningContent === true) items.push(t('reasoningContent'))
+  if (capabilities.replayReasoning === true) items.push(t('replayReasoning'))
+  else if (capabilities.replayReasoning === false) items.push(t('replayReasoningOff'))
+  const defaults = declared.defaults ?? {}
+  if (Object.keys(defaults).length > 0) {
+    const values = Object.entries(defaults).map(([key, value]) =>
+      `${key}: ${typeof value === 'number' ? compactTokens(value) : String(value)}`)
+    items.push(`${t('requestDefaults')}: ${values.join(', ')}`)
+  }
+  return items
 }
 
 /**
@@ -141,17 +172,25 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
   const selectedModel = selected === undefined ? undefined : models[selected]
   // The documented defaults are a rule-table scan per model, so the whole
   // catalog is read once and every reader shares the answer: the selected
-  // editor, the pending count, and the per-row hint. A search keystroke reuses
-  // it, because the model list itself did not change.
-  const suggestions = useMemo(
-    () => models.map(model => suggestedCapabilities(model.id, protocol)),
+  // editor, the per-row recommendation, and the pending count. A search
+  // keystroke reuses it, because the model list itself did not change.
+  const declaredList = useMemo(
+    () => models.map((model) => {
+      const id = model.id.trim()
+      return id.length === 0 ? undefined : declaredDefaultsOf(id, protocol)
+    }),
     [models, protocol],
   )
-  const selectedSuggested = selected === undefined ? undefined : suggestions[selected]
-  const pendingDefaults = models.filter((model, index) => hasMissingSuggestion(
-    capabilitiesOf(model),
-    suggestions[index],
-  )).length
+  const recommendations = useMemo(
+    () => models.map(model => applyModelDefaultsToModel(model, protocol)),
+    [models, protocol],
+  )
+  const selectedDeclared = selected === undefined ? undefined : declaredList[selected]
+  const selectedRecommendation = selected === undefined ? undefined : recommendations[selected]
+  const pendingDefaults = recommendations.filter(entry => entry.fields.length > 0).length
+  const pendingLabel = pendingDefaults === 1
+    ? t('modelDefaultsPendingOne')
+    : t('modelDefaultsPending', { count: String(pendingDefaults) })
   // A row below the fold would otherwise require a manual scroll to the editor
   // it just opened.
   useEffect(() => {
@@ -208,6 +247,16 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
       ? t('modelDefaultsApplied', { count: String(filled) })
       : t('modelDefaultsAppliedSome', { count: String(filled), unmatched: String(outcome.unmatched.length) }))
   }
+  const applyRecommended = (index: number): void => {
+    const outcome = recommendations[index]
+    if (outcome === undefined || !outcome.matched) return
+    if (outcome.fields.length === 0) {
+      setDefaultsNotice(t('modelDefaultsNone'))
+      return
+    }
+    write(models.map((entry, position) => position === index ? outcome.model : entry))
+    setDefaultsNotice(t('modelDefaultsAppliedOne', { model: modelLabel(outcome.model, t) }))
+  }
   const remove = (index: number): void => {
     write(models.filter((_entry, position) => position !== index))
     if (selected === index) setSelected(undefined)
@@ -222,7 +271,7 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
             <Chip>{t('modelCount', { count: String(models.length) })}</Chip>
             {pendingDefaults === 0
               ? null
-              : <Chip tone="danger">{t('modelDefaultsPending', { count: String(pendingDefaults) })}</Chip>}
+              : <Chip>{pendingLabel}</Chip>}
           </div>
           <p className="dsl-card-sub">{t('modelsHint')}</p>
         </div>
@@ -234,9 +283,9 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
         </div>
       </div>
 
-      <div className="dsl-row">
-        <label htmlFor={searchId} className="dsl-hint" style={{ flex: '0 0 auto' }}>{t('searchModels')}</label>
-        <div style={{ flex: '1 1 150px', minWidth: 0 }}>
+      <div className="dsl-toolbar">
+        <div className="dsl-search">
+          <label htmlFor={searchId} className="dsl-hint">{t('searchModels')}</label>
           <input
             id={searchId}
             className="dsl-input"
@@ -257,8 +306,7 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
         : (
           <div className="dsl-note dsl-note--info">
             <div>
-              <strong>{t('modelDefaultsPending', { count: String(pendingDefaults) })}</strong>
-              <span className="dsl-hint">{t('modelDefaultsHint')}</span>
+              <strong>{pendingLabel}</strong>
             </div>
           </div>
         )}
@@ -282,33 +330,56 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
             <div className="dsl-model-list" aria-labelledby={headingId}>
               {visible.map(({ model, index }) => {
                 const capabilities = capabilitiesOf(model)
+                const recommendation = recommendations[index]
+                const pending = recommendation !== undefined && recommendation.fields.length > 0
+                const recommendedEffort = (declaredList[index]?.capabilities as ModelCapabilities | undefined)?.effort
+                const matched = recommendation?.matched === true
                 return (
-                  <button
-                    key={index}
-                    type="button"
-                    className="dsl-model"
-                    data-selected={selected === index}
-                    aria-expanded={selected === index}
-                    onClick={() => { setSelected(selected === index ? undefined : index) }}
-                  >
-                    <span className="dsl-model-main">
-                      <span className="dsl-model-id">{model.id.trim().length === 0 ? t('modelUntitled') : model.id}</span>
-                      {model.name === undefined || model.name.trim().length === 0
-                        ? null
-                        : <span className="dsl-model-name">{model.name}</span>}
-                    </span>
-                    <span className="dsl-model-facts">
-                      {model.contextWindow === undefined ? null : <Chip>{compactTokens(model.contextWindow)}</Chip>}
-                      {(capabilities.effort ?? []).length === 0
-                        ? null
-                        : <Chip on>{t('reasoningCount', { count: String(capabilities.effort?.length ?? 0) })}</Chip>}
-                      {capabilities.tools === false ? <Chip>{t('toolsOff')}</Chip> : null}
-                      {(capabilities.effort ?? []).length === 0 && suggestions[index]?.effort === undefined
-                        ? <Chip>{t('effortUnsetShort')}</Chip>
-                        : null}
-                    </span>
-                    <span className="dsl-chevron" aria-hidden="true">{selected === index ? '−' : '›'}</span>
-                  </button>
+                  <div key={index} className="dsl-model-row" data-selected={selected === index}>
+                    <button
+                      type="button"
+                      className="dsl-model"
+                      aria-expanded={selected === index}
+                      onClick={() => { setSelected(selected === index ? undefined : index) }}
+                    >
+                      <span className="dsl-model-main">
+                        <span className="dsl-model-id">{modelLabel(model, t)}</span>
+                        {model.name === undefined || model.name.trim().length === 0
+                          ? null
+                          : <span className="dsl-model-name">{model.name}</span>}
+                      </span>
+                      <span className="dsl-model-facts">
+                        {model.contextWindow === undefined ? null : <Chip>{compactTokens(model.contextWindow)}</Chip>}
+                        {(capabilities.effort ?? []).length === 0
+                          ? null
+                          : <Chip on>{t('reasoningCount', { count: String(capabilities.effort?.length ?? 0) })}</Chip>}
+                        {capabilities.tools === false ? <Chip>{t('toolsOff')}</Chip> : null}
+                        {(capabilities.effort ?? []).length === 0 && recommendedEffort === undefined
+                          ? <Chip>{t('effortUnsetShort')}</Chip>
+                          : null}
+                      </span>
+                      <span className="dsl-chevron" aria-hidden="true">{selected === index ? '−' : '›'}</span>
+                    </button>
+                    {pending || matched
+                      ? (
+                        <div className="dsl-model-actions">
+                          {pending
+                            ? (
+                              <ActionButton
+                                small
+                                outline
+                                disabled={disabled}
+                                ariaLabel={`${t('useRecommended')}: ${modelLabel(model, t)}`}
+                                onClick={() => { applyRecommended(index) }}
+                              >
+                                {t('useRecommended')}
+                              </ActionButton>
+                            )
+                            : <Chip tone="success">{t('recommendedApplied')}</Chip>}
+                        </div>
+                      )
+                      : null}
+                  </div>
                 )
               })}
             </div>
@@ -379,10 +450,12 @@ export function ModelsEditor(props: ModelsEditorProps): ReactNode {
               models={models}
               index={selected ?? 0}
               protocol={protocol}
-              suggested={selectedSuggested}
+              declared={selectedDeclared}
+              recommendation={selectedRecommendation}
               t={t}
               disabled={disabled}
               onPatch={(patch) => { patchModel(selected ?? 0, patch) }}
+              onApplyRecommended={() => { applyRecommended(selected ?? 0) }}
               onRemove={() => { remove(selected ?? 0) }}
               onClose={() => { setSelected(undefined) }}
             />
@@ -398,15 +471,19 @@ function ModelDetail(props: {
   readonly models: readonly ClientModel[]
   readonly index: number
   readonly protocol: InterfaceType | undefined
-  readonly suggested: ModelCapabilities | undefined
+  readonly declared: DeclaredModelDefault | undefined
+  readonly recommendation: ModelDefaultApplication | undefined
   readonly t: ServiceLiteTranslate
   readonly disabled: boolean
   readonly onPatch: (patch: ModelPatch) => void
+  readonly onApplyRecommended: () => void
   readonly onRemove: () => void
   readonly onClose: () => void
 }): ReactNode {
-  const { model, t, disabled, suggested } = props
+  const { model, t, disabled, declared, recommendation } = props
   const capabilities = capabilitiesOf(model)
+  const recommendedCapabilities = (declared?.capabilities ?? {}) as ModelCapabilities
+  const recommendedEffort = recommendedCapabilities.effort
   const duplicate = model.id.length > 0
     && props.models.some((other, position) => position !== props.index && other.id === model.id)
   const idError = model.id.length === 0
@@ -419,22 +496,13 @@ function ModelDetail(props: {
     }
     props.onPatch({ capabilities: next })
   }
-  const fillSuggested = (): void => {
-    if (suggested === undefined) return
-    const next: ModelCapabilities = { ...capabilities }
-    if (isUnset(next.modalities) && suggested.modalities !== undefined) next.modalities = [...suggested.modalities]
-    if (isUnset(next.effort) && suggested.effort !== undefined) next.effort = [...suggested.effort]
-    if (isUnset(next.thinking) && suggested.thinking !== undefined) next.thinking = [...suggested.thinking]
-    if (isUnset(next.thinkingStyle) && suggested.thinkingStyle !== undefined) next.thinkingStyle = suggested.thinkingStyle
-    if (isUnset(next.reasoningContent) && suggested.reasoningContent !== undefined) next.reasoningContent = suggested.reasoningContent
-    if (isUnset(next.replayReasoning) && suggested.replayReasoning !== undefined) next.replayReasoning = suggested.replayReasoning
-    props.onPatch({ capabilities: next })
-  }
+  const summary = declared === undefined ? [] : recommendationItems(declared, t)
+  const pendingRecommended = recommendation?.matched === true && recommendation.fields.length > 0
   return (
     <section className="dsl-editor" aria-label={t('editModel')}>
       <div className="dsl-editor-head">
         <div className="dsl-editor-title">
-          <strong className="dsl-editor-id">{model.id.trim().length === 0 ? t('modelUntitled') : model.id}</strong>
+          <strong className="dsl-editor-id">{modelLabel(model, t)}</strong>
           <span className="dsl-hint">{t('editModel')}</span>
         </div>
         <div className="dsl-row">
@@ -474,93 +542,127 @@ function ModelDetail(props: {
         />
       </div>
 
+      {declared === undefined
+        ? null
+        : (
+          <div className="dsl-recommendation">
+            <div className="dsl-recommendation-head">
+              <div className="dsl-recommendation-copy">
+                <strong className="dsl-recommendation-title">{t('recommendedConfig')}</strong>
+                {declared.note === undefined ? null : <span className="dsl-hint">{declared.note}</span>}
+              </div>
+              {pendingRecommended
+                ? (
+                  <ActionButton small outline disabled={disabled} onClick={props.onApplyRecommended}>
+                    {t('useRecommended')}
+                  </ActionButton>
+                )
+                : <Chip tone="success">{t('recommendedApplied')}</Chip>}
+            </div>
+            {summary.length === 0
+              ? null
+              : (
+                <div className="dsl-recommendation-items">
+                  {summary.map(item => (
+                    <span key={item} className="dsl-recommendation-item">{item}</span>
+                  ))}
+                </div>
+              )}
+          </div>
+        )}
+
       <div className="dsl-cap">
-        <div className="dsl-row" style={{ justifyContent: 'space-between' }}>
+        <div className="dsl-cap-head">
           <strong className="dsl-cap-title">{t('capabilities')}</strong>
-          {suggested !== undefined && hasMissingSuggestion(capabilities, suggested)
-            ? <ActionButton small quiet disabled={disabled} onClick={fillSuggested}>{t('useRecommended')}</ActionButton>
+        </div>
+
+        <div className="dsl-cap-field">
+          <div className="dsl-cap-row">
+            <span className="dsl-cap-label">{t('modalities')}</span>
+            <div className="dsl-cap-options">
+              {MODALITIES.map((modality: Modality) => (
+                <ChoiceChip
+                  key={modality}
+                  label={t(modality === 'text' ? 'modalityText' : modality === 'image' ? 'modalityImage' : 'modalityVideo')}
+                  selected={(capabilities.modalities ?? []).includes(modality)}
+                  disabled={disabled}
+                  onToggle={() => { setCapabilities({ modalities: toggleListValue(capabilities.modalities, modality, MODALITIES) }) }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="dsl-cap-field">
+          <div className="dsl-cap-row">
+            <span className="dsl-cap-label">{t('effort')}</span>
+            <div className="dsl-cap-options">
+              {EFFORT_LEVELS.map((level: EffortLevel) => (
+                <ChoiceChip
+                  key={level}
+                  label={t(EFFORT_LABEL[level])}
+                  selected={(capabilities.effort ?? []).includes(level)}
+                  disabled={disabled}
+                  title={level}
+                  onToggle={() => { setCapabilities({ effort: toggleListValue(capabilities.effort, level, EFFORT_LEVELS) }) }}
+                />
+              ))}
+            </div>
+          </div>
+          <span className="dsl-cap-hint">{t('effortHint')}</span>
+          {(capabilities.effort ?? []).length === 0
+            ? (
+              <span className="dsl-hint">
+                {recommendedEffort === undefined
+                  ? t('effortEmptyHint')
+                  : t('effortRecommendation', { levels: recommendedEffort.map(level => t(EFFORT_LABEL[level])).join(' / ') })}
+              </span>
+            )
             : null}
         </div>
 
-        <div className="dsl-cap-row">
-          <span className="dsl-cap-label">{t('modalities')}</span>
-          <div className="dsl-cap-options">
-            {MODALITIES.map((modality: Modality) => (
-              <ChoiceChip
-                key={modality}
-                label={t(modality === 'text' ? 'modalityText' : modality === 'image' ? 'modalityImage' : 'modalityVideo')}
-                selected={(capabilities.modalities ?? []).includes(modality)}
-                disabled={disabled}
-                onToggle={() => { setCapabilities({ modalities: toggleListValue(capabilities.modalities, modality, MODALITIES) }) }}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="dsl-cap-row">
-          <span className="dsl-cap-label">{t('effort')}</span>
-          <div className="dsl-cap-options">
-            {EFFORT_LEVELS.map((level: EffortLevel) => (
-              <ChoiceChip
-                key={level}
-                label={t(EFFORT_LABEL[level])}
-                selected={(capabilities.effort ?? []).includes(level)}
-                disabled={disabled}
-                title={level}
-                onToggle={() => { setCapabilities({ effort: toggleListValue(capabilities.effort, level, EFFORT_LEVELS) }) }}
-              />
-            ))}
-          </div>
-        </div>
-        <span className="dsl-cap-hint">{t('effortHint')}</span>
-        {(capabilities.effort ?? []).length === 0
-          ? (
-            <span className="dsl-hint">
-              {suggested?.effort === undefined
-                ? t('effortEmptyHint')
-                : t('effortRecommendation', { levels: suggested.effort.map(level => t(EFFORT_LABEL[level])).join(' / ') })}
-            </span>
-          )
-          : null}
-
-        <div className="dsl-cap-row">
-          <span className="dsl-cap-label">{t('thinking')}</span>
-          <div className="dsl-cap-options">
-            {THINKING_MODES.map((mode: ThinkingMode) => (
-              <ChoiceChip
-                key={mode}
-                label={t(THINKING_LABEL[mode])}
-                selected={(capabilities.thinking ?? []).includes(mode)}
-                disabled={disabled}
-                onToggle={() => { setCapabilities({ thinking: toggleListValue(capabilities.thinking, mode, THINKING_MODES) }) }}
-              />
-            ))}
-          </div>
-        </div>
-        <span className="dsl-cap-hint">{t('thinkingHint')}</span>
-
-        <div className="dsl-cap-row">
-          <span className="dsl-cap-label">{t('thinkingStyle')}</span>
-          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-            <select
-              className="dsl-select"
-              aria-label={t('thinkingStyle')}
-              value={capabilities.thinkingStyle ?? ''}
-              disabled={disabled}
-              onChange={(event) => {
-                const value = event.target.value
-                setCapabilities({ thinkingStyle: value === '' ? undefined : (value as ThinkingStyle) })
-              }}
-            >
-              <option value="">{t('thinkingStyleDefault')}</option>
-              {THINKING_STYLES.map(style => (
-                <option key={style} value={style}>{t(THINKING_STYLE_LABEL[style])}</option>
+        <div className="dsl-cap-field">
+          <div className="dsl-cap-row">
+            <span className="dsl-cap-label">{t('thinking')}</span>
+            <div className="dsl-cap-options">
+              {THINKING_MODES.map((mode: ThinkingMode) => (
+                <ChoiceChip
+                  key={mode}
+                  label={t(THINKING_LABEL[mode])}
+                  selected={(capabilities.thinking ?? []).includes(mode)}
+                  disabled={disabled}
+                  onToggle={() => { setCapabilities({ thinking: toggleListValue(capabilities.thinking, mode, THINKING_MODES) }) }}
+                />
               ))}
-            </select>
+            </div>
+          </div>
+          <span className="dsl-cap-hint">{t('thinkingHint')}</span>
+        </div>
+
+        <div className="dsl-cap-field">
+          <div className="dsl-cap-row">
+            <span className="dsl-cap-label">{t('thinkingStyle')}</span>
+            <div className="dsl-cap-options">
+              <select
+                className="dsl-select dsl-cap-select"
+                aria-label={t('thinkingStyle')}
+                value={capabilities.thinkingStyle ?? ''}
+                disabled={disabled}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setCapabilities({ thinkingStyle: value === '' ? undefined : (value as ThinkingStyle) })
+                }}
+              >
+                <option value="">{t('thinkingStyleDefault')}</option>
+                {THINKING_STYLES.map(style => (
+                  <option key={style} value={style}>{t(THINKING_STYLE_LABEL[style])}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
-        <div className="dsl-stack" style={{ gap: 8 }}>
+        <div className="dsl-cap-toggles">
           <Toggle
             label={t('reasoningContent')}
             checked={capabilities.reasoningContent === true}
@@ -584,14 +686,6 @@ function ModelDetail(props: {
             )
             : null}
         </div>
-        {suggested === undefined || !hasMissingSuggestion(capabilities, suggested)
-          ? null
-          : (
-            <div className="dsl-note">
-              <strong>{t('recommendedCapabilities')}</strong>
-              <span>{suggested.effort === undefined ? t('noRecommendation') : suggested.effort.map(level => t(EFFORT_LABEL[level])).join(' / ')}</span>
-            </div>
-          )}
       </div>
     </section>
   )

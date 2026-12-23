@@ -16,6 +16,7 @@ import {
   type ProviderSeatEditorProps,
 } from '../src/client/ModelsProviderCard.tsx'
 import { ModelsAddProvider, type ModelsAddProviderProps } from '../src/client/ModelsAddProvider.tsx'
+import { ModelsEditor } from '../src/client/ModelsEditor.tsx'
 import { en } from '../src/client/locales.ts'
 import type { ServiceLiteSettingsSnapshot } from '../src/client/models-controller.ts'
 import type { ClientProvider } from '../src/client/types.ts'
@@ -192,6 +193,29 @@ describe('ProviderSeatEditor', () => {
   it('shows the in-flight copy while an apply crosses the wire', () => {
     const html = renderToStaticMarkup(<ProviderSeatEditor {...editorProps({ busy: true })} />)
     expect(html).toContain('Applying…')
+  })
+
+  it('offers a per-model recommendation action beside the catalog', () => {
+    const html = renderToStaticMarkup(
+      <ModelsEditor
+        route="alpha"
+        provider={profile({
+          models: [
+            { id: 'deepseek-v4-pro' },
+            { id: 'private-gateway-model' },
+          ],
+        })}
+        t={translate}
+        disabled={false}
+        onPatch={() => {}}
+        onDiscover={async () => ({ kind: 'found', models: [] })}
+      />,
+    )
+    expect(html).toContain(en.useRecommended)
+    expect(html).toContain(en.modelDefaults)
+    expect(html).toContain(en.modelDefaultsPendingOne)
+    expect(html).toContain('deepseek-v4-pro')
+    expect(html).toContain('private-gateway-model')
   })
 })
 

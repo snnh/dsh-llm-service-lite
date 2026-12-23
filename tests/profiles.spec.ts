@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Config, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from '../src/config.ts'
+import { Config, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, INTERFACE_TYPES } from '../src/config.ts'
 import { assertServiceable, modelOf, registrationFacts, resolveProfiles, serviceableRoutes } from '../src/profiles.ts'
 import type { Options } from '../src/config.ts'
 
@@ -92,6 +92,20 @@ describe('profile resolution', () => {
     expect(profile.baseURL).toBe('https://generativelanguage.googleapis.com/v1beta')
   })
 
+  it('defaults the decision wires to the library endpoints and resolves their models', () => {
+    const systemone = resolved({
+      interfaceType: 'systemone',
+      baseURL: undefined,
+      models: [{ id: 'jev-1.16.0' }],
+    })
+    expect(systemone.baseURL).toBe('https://api.typesafe.ai/v1')
+    expect(systemone.diagnostic).toBeUndefined()
+    expect(systemone.models[0]).toMatchObject({ modalities: ['text', 'image'] })
+    const decisions = resolved({ interfaceType: 'openai-decisions', baseURL: undefined, models: [{ id: 'm' }] })
+    expect(decisions.baseURL).toBe('https://api.openai.com/v1')
+    expect(decisions.diagnostic).toBeUndefined()
+  })
+
   it('keeps a disabled route addressable without registering it', () => {
     const profiles = resolveProfiles(configured({ enabled: false, models: [{ id: 'm' }] }))
     expect(serviceableRoutes(profiles)).toEqual([])
@@ -174,6 +188,8 @@ describe('profile validation', () => {
   it('refuses a capability the named protocol cannot carry', () => {
     expect(refused({ promptCaching: true })).toMatch(/promptCaching on interfaceType/)
     expect(refused({ interfaceType: 'anthropic-messages', includeUsage: true })).toMatch(/includeUsage on interfaceType/)
+    expect(refused({ interfaceType: 'systemone', promptCaching: true })).toMatch(/promptCaching on interfaceType/)
+    expect(refused({ interfaceType: 'openai-decisions', includeUsage: true })).toMatch(/includeUsage on interfaceType/)
   })
 
   it('refuses a mid-history capability on a protocol with no mid-history part', () => {
@@ -204,12 +220,13 @@ describe('profile validation', () => {
     // A vocabulary entry without a transport would be a protocol a deployment
     // could declare and no request could carry; the transport table is typed
     // over these names, so each one resolves and reaches a wire.
-    for (const interfaceType of ['openai-chat-completions', 'anthropic-messages', 'openai-responses'] as const) {
+    for (const interfaceType of INTERFACE_TYPES) {
       const profile = resolveProfiles({
         gateway: { interfaceType, baseURL: 'https://gateway.test', models: [{ id: 'm' }] },
       }).get('gateway')
-      expect(profile?.interfaceType).toBe(interfaceType)
-      expect(profile?.diagnostic).toBeUndefined()
+      expect(profile?.interfaceType, interfaceType).toBe(interfaceType)
+      expect(profile?.diagnostic, interfaceType).toBeUndefined()
+      expect(profile?.baseURL, interfaceType).toBe('https://gateway.test')
     }
   })
 
@@ -231,7 +248,10 @@ describe('profile validation', () => {
     // The mode fields the library sets itself are reserved here too, wire
     // spelling included, so the refusal names this plugin's provider rather
     // than arriving as a library diagnostic later.
-    for (const key of ['store', 'background', 'previous_response_id', 'service_tier', 'contents']) {
+    for (const key of [
+      'store', 'background', 'previous_response_id', 'service_tier', 'contents',
+      'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'maxOutputTokens',
+    ]) {
       expect(() => resolveProfiles({
         gateway: { interfaceType: 'openai-chat-completions', baseURL: 'https://gateway.test', extraBody: { [key]: true } },
       }), key).toThrow(new RegExp(`reserved field "${key}"`, 'u'))
@@ -546,6 +566,18 @@ describe('profile validation', () => {
   it('accepts effort_only as the explicit spelling of a switchless endpoint', () => {
     const profile = resolved({ models: [{ id: 'm', capabilities: { thinkingStyle: 'effort_only' } }] })
     expect(profile.models[0]?.thinkingStyle).toBe('effort_only')
+  })
+
+  it('accepts adaptive as the Gemini thinkingLevel spelling through the schema', () => {
+    const profile = resolved({
+      interfaceType: 'google-generative-ai',
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta',
+      models: [{
+        id: 'gemini-4',
+        capabilities: { effort: ['low', 'high'], thinking: ['enabled'], thinkingStyle: 'adaptive' },
+      }],
+    })
+    expect(profile.models[0]?.thinkingStyle).toBe('adaptive')
   })
 
   it('keeps an unserviceable stored route with a diagnostic instead of throwing', () => {

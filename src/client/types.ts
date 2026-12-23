@@ -43,6 +43,8 @@ export const INTERFACE_TYPES = [
   'anthropic-messages',
   'openai-responses',
   'google-generative-ai',
+  'systemone',
+  'openai-decisions',
 ] as const
 /** One wire protocol this page can declare. */
 export type InterfaceType = (typeof INTERFACE_TYPES)[number]
@@ -57,8 +59,8 @@ export const THINKING_MODES = ['adaptive', 'enabled', 'disabled'] as const
 /** One thinking mode. */
 export type ThinkingMode = (typeof THINKING_MODES)[number]
 
-/** How a chat-completions endpoint spells its thinking switch. */
-export const THINKING_STYLES = ['thinking', 'fixed', 'enable_thinking', 'effort_only'] as const
+/** How an endpoint spells its thinking switch; `adaptive` is Gemini's `thinkingLevel` spelling. */
+export const THINKING_STYLES = ['thinking', 'fixed', 'enable_thinking', 'effort_only', 'adaptive'] as const
 /** One thinking-switch spelling. */
 export type ThinkingStyle = (typeof THINKING_STYLES)[number]
 

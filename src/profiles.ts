@@ -59,6 +59,8 @@ const ENDPOINT_DEFAULTS: Readonly<Record<InterfaceType, string>> = {
   // model-scoped `models/{model}:generateContent` path hangs off the version
   // segment, which is the endpoint the library appends it to.
   'google-generative-ai': 'https://generativelanguage.googleapis.com/v1beta',
+  'systemone': 'https://api.typesafe.ai/v1',
+  'openai-decisions': 'https://api.openai.com/v1',
 }
 
 /**
@@ -70,13 +72,17 @@ const ENDPOINT_DEFAULTS: Readonly<Record<InterfaceType, string>> = {
  *
  * The list mirrors the library's own protected set, wire spelling included:
  * `store`, `background`, `previous_response_id`, `reasoning` and `service_tier`
- * joined it when the library grew a background Responses lifecycle, and a
- * route that declared one through `extraBody` would otherwise be refused later
- * by the library's diagnostic, in its own vocabulary, instead of here.
+ * joined it when the library grew a background Responses lifecycle, and the
+ * four output-budget spellings (`max_tokens`, `max_completion_tokens`,
+ * `max_output_tokens`, `maxOutputTokens`) when the library protected computed
+ * budgets from request extras. A route that declared one through `extraBody`
+ * would otherwise be refused later by the library's diagnostic, in its own
+ * vocabulary, instead of here.
  */
 export const RESERVED_BODY_KEYS: readonly string[] = [
   'model', 'messages', 'stream', 'stream_options', 'tools', 'system',
   'input', 'contents', 'systemInstruction',
+  'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'maxOutputTokens',
   'reasoning', 'service_tier', 'background', 'background_options', 'previous_response_id', 'store',
 ]
 
